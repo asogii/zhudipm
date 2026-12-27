@@ -63,16 +63,16 @@ impl DimoMembrane {
         };
         self.tension_env += coeff * (target_env - self.tension_env);
 
-        let pos = Self::soft_knee(x, 0.21, 0.004) - Self::soft_knee(0.0, 0.21, 0.004);
-        let neg = Self::soft_knee(-x, 0.33, 0.007) - Self::soft_knee(0.0, 0.33, 0.007);
-        let nl = pos - 0.44 * neg + 0.18 * pos * pos;
-        let snap = (nl - self.prev_nl) * 14.0;
+        let pos = Self::soft_knee(x, 0.25, 0.0032) - Self::soft_knee(0.0, 0.25, 0.0032);
+        let neg = Self::soft_knee(-x, 0.36, 0.006) - Self::soft_knee(0.0, 0.36, 0.006);
+        let nl = pos - 0.42 * neg + 0.22 * pos * pos;
+        let snap = (nl - self.prev_nl) * 15.0;
         self.prev_nl = nl;
-        let paper_grain = nl.abs() * shimmer * 0.24;
-        let excite = (0.46 * nl + 0.74 * snap + paper_grain).clamp(-2.8, 2.8);
+        let paper_grain = nl.abs() * shimmer * 0.27;
+        let excite = (0.44 * nl + 0.78 * snap + paper_grain).clamp(-2.9, 2.9);
 
-        let tension_shift = 1.0 + 0.095 * self.tension_env;
-        let damp_scale = 1.0 - 0.18 * self.tension_env.min(1.0);
+        let tension_shift = 1.0 + 0.125 * self.tension_env;
+        let damp_scale = 1.0 - 0.24 * self.tension_env.min(1.0);
         let jitter_scale = [
             tension_shift * (1.0 + 0.036 * shimmer),
             tension_shift * (1.0 + 0.046 * shimmer),
@@ -84,7 +84,7 @@ impl DimoMembrane {
         for _ in 0..2 {
             for i in 0..3 {
                 let w = self.omega[i] * jitter_scale[i];
-                let z = (self.zeta[i] * damp_scale).max(0.10);
+                let z = (self.zeta[i] * damp_scale).max(0.095);
                 let v_norm = self.v[i] / w;
                 let acc_norm = excite - self.u[i] - 2.0 * z * v_norm;
                 self.v[i] += w * w * acc_norm * self.dt;
@@ -103,7 +103,7 @@ impl DimoMembrane {
         let v0 = v_norm_acc[0] * 0.5;
         let v1 = v_norm_acc[1] * 0.5;
         let v2 = v_norm_acc[2] * 0.5;
-        let out = 0.40 * v0 + 0.44 * v1 + 0.30 * v2;
+        let out = 0.38 * v0 + 0.45 * v1 + 0.34 * v2;
         (out, v0)
     }
 }

@@ -64,6 +64,20 @@ impl NearFieldRoom {
         }
     }
 
+    pub fn reset(&mut self) {
+        self.ap1.buf.fill(0.0);
+        self.ap1.idx = 0;
+        self.ap2.buf.fill(0.0);
+        self.ap2.idx = 0;
+        for line in &mut self.lines {
+            line.fill(0.0);
+        }
+        self.idx = [0; 4];
+        for f in &mut self.lp {
+            f.reset(0.0);
+        }
+    }
+
     pub fn process(&mut self, input: f32, wet: f32) -> f32 {
         let x = input as f64;
         let diff = self.ap2.process(self.ap1.process(x));

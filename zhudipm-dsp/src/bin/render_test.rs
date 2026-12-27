@@ -147,10 +147,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_pitch = ev.pitch_hz;
 
             let attack = if ev.tongued {
-                if local_t < 0.016 {
-                    0.16 + (local_t / 0.016) * 1.00
-                } else if local_t < 0.055 {
-                    1.16 - 0.16 * ((local_t - 0.016) / 0.039)
+                if local_t < 0.009 {
+                    0.06 + (local_t / 0.009) * 1.16
+                } else if local_t < 0.043 {
+                    1.22 - 0.22 * ((local_t - 0.009) / 0.034)
                 } else {
                     1.0
                 }
@@ -165,8 +165,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let release = if ev.end - t < 0.22 && idx == notes.len() - 1 {
                 ((ev.end - t) / 0.22).max(0.0)
-            } else if next_tongued && ev.end - t < 0.022 {
-                0.15 + 0.85 * ((ev.end - t) / 0.022).max(0.0)
+            } else if next_tongued && ev.end - t < 0.018 {
+                0.06 + 0.94 * ((ev.end - t) / 0.018).max(0.0)
             } else {
                 1.0
             };

@@ -1,0 +1,255 @@
+use crate::model::{ControlParams, ZhudiModel};
+use crate::room::NearFieldRoom;
+use std::f64::consts::PI;
+
+#[derive(Clone, Copy)]
+pub struct VoiceParams {
+    pub embouchure: f64,
+    pub noise_mix: f64,
+    pub membrane: f64,
+    pub membrane_freq_hz: f64,
+    pub glide_ms: f64,
+    pub vib_rate_hz: f64,
+    pub vib_depth: f64,
+    pub bend_range: f64,
+    pub room_wet: f64,
+    pub output_gain: f64,
+}
+
+impl Default for VoiceParams {
+    fn default() -> Self {
+        Self {
+            embouchure: 0.58,
+            noise_mix: 0.11,
+            membrane: 0.76,
+            membrane_freq_hz: 2650.0,
+            glide_ms: 0.0,
+            vib_rate_hz: 5.6,
+            vib_depth: 0.11,
+            bend_range: 2.0,
+            room_wet: 0.12,
+            output_gain: 1.0,
+        }
+    }
+}
+
+pub struct ZhudiVoice {
+    dt: f64,
+    model: ZhudiModel,
+    room: NearFieldRoom,
+    held_notes: [u8; 16],
+    held_len: usize,
+    current_note: u8,
+    fingering_hz: f64,
+    active_glide_ms: f64,
+    velocity: f64,
+    is_tongued: bool,
+    note_age: f64,
+    release_env: f64,
+    pitch_bend: f64,
+    poly_tuning: f64,
+    mod_wheel: f64,
+    cc_breath: f64,
+    cc_breath_active: bool,
+    vib_phase: f64,
+    vib_drift_phase: f64,
+}
+
+impl ZhudiVoice {
+    pub fn new(sample_rate: f64) -> Self {
+        let sr = sample_rate.max(8000.0);
+        Self {
+            dt: 1.0 / sr,
+            model: ZhudiModel::new(sr),
+            room: NearFieldRoom::new(sr),
+            held_notes: [0; 16],
+            held_len: 0,
+            current_note: 74,
+            fingering_hz: 587.33,
+            active_glide_ms: 0.0,
+            velocity: 0.8,
+            is_tongued: false,
+            note_age: 0.0,
+            release_env: 0.0,
+            pitch_bend: 0.0,
+            poly_tuning: 0.0,
+            mod_wheel: 0.0,
+            cc_breath: 0.8,
+            cc_breath_active: false,
+            vib_phase: 0.0,
+            vib_drift_phase: 0.0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.model.reset();
+        self.room.reset();
+        self.held_len = 0;
+        self.is_tongued = false;
+        self.note_age = 0.0;
+        self.release_env = 0.0;
+        self.pitch_bend = 0.0;
+        self.poly_tuning = 0.0;
+        self.active_glide_ms = 0.0;
+        self.vib_phase = 0.0;
+        self.vib_drift_phase = 0.0;
+    }
+
+    fn midi_to_hz(note: u8) -> f64 {
+        440.0 * 2.0_f64.powf((note as f64 - 69.0) / 12.0)
+    }
+
+    fn push_note(&mut self, note: u8) {
+        self.remove_note(note);
+        if self.held_len == self.held_notes.len() {
+            for i in 1..self.held_notes.len() {
+                self.held_notes[i - 1] = self.held_notes[i];
+            }
+            self.held_len -= 1;
+        }
+        self.held_notes[self.held_len] = note;
+        self.held_len += 1;
+    }
+
+    fn remove_note(&mut self, note: u8) {
+        if let Some(pos) = self.held_notes[..self.held_len].iter().position(|&n| n == note) {
+            for i in pos + 1..self.held_len {
+                self.held_notes[i - 1] = self.held_notes[i];
+            }
+            self.held_len -= 1;
+        }
+    }
+
+    pub fn note_on(&mut self, note: u8, velocity: f32, glide_ms: f64) {
+        let was_empty = self.held_len == 0;
+        self.push_note(note);
+        self.current_note = note;
+        self.fingering_hz = Self::midi_to_hz(note);
+        self.velocity = (velocity as f64).clamp(0.05, 1.0);
+        self.note_age = 0.0;
+        self.release_env = 1.0;
+        self.poly_tuning = 0.0;
+        if was_empty {
+            self.is_tongued = true;
+            self.active_glide_ms = 0.0;
+        } else {
+            self.is_tongued = false;
+            self.active_glide_ms = glide_ms;
+        }
+    }
+
+    pub fn note_off(&mut self, note: u8, glide_ms: f64) {
+        self.remove_note(note);
+        if self.held_len > 0 {
+            let next_note = self.held_notes[self.held_len - 1];
+            if next_note != self.current_note {
+                self.current_note = next_note;
+                self.fingering_hz = Self::midi_to_hz(next_note);
+                self.is_tongued = false;
+                self.note_age = 0.0;
+                self.active_glide_ms = glide_ms;
+            }
+        }
+    }
+
+    pub fn set_pitch_bend(&mut self, normalized_bipolar: f64) {
+        self.pitch_bend = normalized_bipolar.clamp(-1.0, 1.0);
+    }
+
+    pub fn set_poly_tuning(&mut self, note: u8, semitones: f64) {
+        if self.held_len > 0 && note == self.current_note {
+            self.poly_tuning = semitones.clamp(-12.0, 12.0);
+        }
+    }
+
+    pub fn set_cc(&mut self, cc: u8, value: f32) {
+        let v = (value as f64).clamp(0.0, 1.0);
+        match cc {
+            1 => self.mod_wheel = v,
+            2 | 11 => {
+                self.cc_breath = v;
+                self.cc_breath_active = true;
+            }
+            120 | 123 => self.reset(),
+            _ => {}
+        }
+    }
+
+    pub fn set_channel_pressure(&mut self, pressure: f32) {
+        let p = (pressure as f64).clamp(0.0, 1.0);
+        self.mod_wheel = p;
+    }
+
+    pub fn tick(&mut self, params: VoiceParams) -> f32 {
+        let two_pi = 2.0 * PI;
+        self.vib_phase = (self.vib_phase + two_pi * params.vib_rate_hz * self.dt) % two_pi;
+        self.vib_drift_phase = (self.vib_drift_phase + two_pi * 1.3 * self.dt) % two_pi;
+        let vib_sin = (self.vib_phase + 0.22 * self.vib_drift_phase.sin()).sin();
+
+        if self.held_len > 0 {
+            self.note_age += self.dt;
+            self.release_env = 1.0;
+        } else {
+            self.release_env = (self.release_env - self.dt / 0.14).max(0.0);
+        }
+
+        let breath = if self.release_env > 0.0 {
+            let attack = if self.is_tongued {
+                if self.note_age < 0.009 {
+                    0.06 + (self.note_age / 0.009) * 1.16
+                } else if self.note_age < 0.043 {
+                    1.22 - 0.22 * ((self.note_age - 0.009) / 0.034)
+                } else {
+                    1.0
+                }
+            } else {
+                1.0
+            };
+
+            let base = if self.cc_breath_active {
+                self.cc_breath * 1.05
+            } else {
+                0.50 + 0.42 * self.velocity
+            };
+
+            let swell = if self.cc_breath_active {
+                1.0
+            } else {
+                0.90 + 0.12 * (self.note_age / 0.38).min(1.0)
+            };
+
+            let auto_fade = if self.held_len > 0 {
+                ((self.note_age - 0.18) / 0.24).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let eff_vib = (params.vib_depth * auto_fade).max(self.mod_wheel * 0.20);
+            (base * attack * swell * (1.0 + eff_vib * vib_sin) * self.release_env).clamp(0.0, 1.25)
+        } else {
+            0.0
+        };
+
+        let auto_fade = if self.held_len > 0 {
+            ((self.note_age - 0.18) / 0.24).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let eff_vib = (params.vib_depth * auto_fade).max(self.mod_wheel * 0.20);
+        let vib_pitch = 0.032 * (eff_vib / 0.12) * vib_sin;
+        let bend_semitones = self.pitch_bend * params.bend_range + self.poly_tuning + vib_pitch;
+
+        let dry = self.model.tick(ControlParams {
+            fingering_hz: self.fingering_hz,
+            glide_ms: self.active_glide_ms,
+            bend_semitones,
+            breath,
+            embouchure: params.embouchure,
+            noise_mix: params.noise_mix,
+            membrane: params.membrane,
+            membrane_freq_hz: params.membrane_freq_hz,
+        });
+
+        let wet = self.room.process(dry, params.room_wet as f32);
+        (wet * params.output_gain as f32).clamp(-1.0, 1.0)
+    }
+}

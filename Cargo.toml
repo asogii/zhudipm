@@ -1,7 +1,7 @@
-[package]
-name = "zhudipm"
-version = "0.1.0"
-edition = "2021"
+[workspace]
+members = ["zhudipm-dsp", "zhudipm-clap", "xtask"]
+resolver = "2"
 
-[dependencies]
-hound = "3.5"
+[profile.release]
+lto = "thin"
+codegen-units = 1
