@@ -1,3 +1,4 @@
+#![allow(semicolon_in_expressions_from_non_local_macros)]
 use nih_plug::prelude::*;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -271,3 +272,12 @@ impl ClapPlugin for ZhudiPlugin {
 }
 
 nih_export_clap!(ZhudiPlugin);
+
+impl Vst3Plugin for ZhudiPlugin {
+    const VST3_CLASS_ID: [u8; 16] = *b"asogiiZhudiPM001";
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
+        &[Vst3SubCategory::Instrument, Vst3SubCategory::Synth];
+}
+
+nih_export_vst3!(ZhudiPlugin);
+
