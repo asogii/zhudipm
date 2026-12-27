@@ -1,5 +1,5 @@
 [workspace]
-members = ["zhudipm-dsp", "zhudipm-clap", "xtask"]
+members = ["zhudipm-dsp", "zhudipm-clap", "zhudipm-lv2", "xtask"]
 resolver = "2"
 
 [profile.release]

@@ -1,0 +1,137 @@
+@prefix atom:  <http://lv2plug.in/ns/ext/atom#> .
+@prefix doap:  <http://usefulinc.com/ns/doap#> .
+@prefix foaf:  <http://xmlns.com/foaf/0.1/> .
+@prefix lv2:   <http://lv2plug.in/ns/lv2core#> .
+@prefix midi:  <http://lv2plug.in/ns/ext/midi#> .
+@prefix units: <http://lv2plug.in/ns/extensions/units#> .
+@prefix urid:  <http://lv2plug.in/ns/ext/urid#> .
+
+<https://asogii.github.io/lv2/zhudipm>
+    a lv2:Plugin ,
+      lv2:InstrumentPlugin ;
+    doap:name "ZhudiPM" ;
+    doap:license <https://opensource.org/licenses/MIT> ;
+    doap:maintainer [
+        foaf:name "asogii"
+    ] ;
+    lv2:minorVersion 1 ;
+    lv2:microVersion 0 ;
+    lv2:requiredFeature urid:map ;
+    lv2:optionalFeature lv2:hardRTCapable ;
+    lv2:port [
+        a lv2:InputPort ,
+          atom:AtomPort ;
+        atom:bufferType atom:Sequence ;
+        atom:supports midi:MidiEvent ;
+        lv2:designation lv2:control ;
+        lv2:index 0 ;
+        lv2:symbol "midi_in" ;
+        lv2:name "MIDI In"
+    ] , [
+        a lv2:AudioPort ,
+          lv2:OutputPort ;
+        lv2:index 1 ;
+        lv2:symbol "out_l" ;
+        lv2:name "Out L"
+    ] , [
+        a lv2:AudioPort ,
+          lv2:OutputPort ;
+        lv2:index 2 ;
+        lv2:symbol "out_r" ;
+        lv2:name "Out R"
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 3 ;
+        lv2:symbol "embouchure" ;
+        lv2:name "Embouchure" ;
+        lv2:default 0.58 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 4 ;
+        lv2:symbol "noise_mix" ;
+        lv2:name "Breath Noise" ;
+        lv2:default 0.11 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 0.4
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 5 ;
+        lv2:symbol "membrane" ;
+        lv2:name "Membrane" ;
+        lv2:default 0.76 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 1.0
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 6 ;
+        lv2:symbol "membrane_freq" ;
+        lv2:name "Membrane Freq" ;
+        lv2:default 2650.0 ;
+        lv2:minimum 2100.0 ;
+        lv2:maximum 3900.0 ;
+        units:unit units:hz
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 7 ;
+        lv2:symbol "glide_ms" ;
+        lv2:name "Legato Glide" ;
+        lv2:default 0.0 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 250.0 ;
+        units:unit units:ms
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 8 ;
+        lv2:symbol "vib_rate" ;
+        lv2:name "Vibrato Rate" ;
+        lv2:default 5.6 ;
+        lv2:minimum 2.0 ;
+        lv2:maximum 9.0 ;
+        units:unit units:hz
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 9 ;
+        lv2:symbol "vib_depth" ;
+        lv2:name "Auto Vibrato" ;
+        lv2:default 0.11 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 0.25
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 10 ;
+        lv2:symbol "bend_range" ;
+        lv2:name "Bend Range" ;
+        lv2:default 2.0 ;
+        lv2:minimum 1.0 ;
+        lv2:maximum 12.0 ;
+        lv2:portProperty lv2:integer
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 11 ;
+        lv2:symbol "room_wet" ;
+        lv2:name "Near Room" ;
+        lv2:default 0.12 ;
+        lv2:minimum 0.0 ;
+        lv2:maximum 0.45
+    ] , [
+        a lv2:InputPort ,
+          lv2:ControlPort ;
+        lv2:index 12 ;
+        lv2:symbol "gain_db" ;
+        lv2:name "Output Gain" ;
+        lv2:default 0.0 ;
+        lv2:minimum -30.0 ;
+        lv2:maximum 12.0 ;
+        units:unit units:db
+    ] .

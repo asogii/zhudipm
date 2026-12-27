@@ -915,6 +915,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zhudipm-lv2"
+version = "0.1.0"
+dependencies = [
+ "zhudipm-dsp",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
