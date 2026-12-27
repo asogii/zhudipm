@@ -11,16 +11,16 @@ pub struct DimoMembrane {
 
 impl DimoMembrane {
     pub fn new(sample_rate_os: f64) -> Self {
-        let f1 = 2650.0;
+        let f1 = 2750.0;
         Self {
             u: [0.0; 3],
             v: [0.0; 3],
             omega: [
                 2.0 * PI * f1,
-                2.0 * PI * (f1 * 1.44),
-                2.0 * PI * (f1 * 1.96),
+                2.0 * PI * (f1 * 1.46),
+                2.0 * PI * (f1 * 1.98),
             ],
-            zeta: [0.20, 0.23, 0.27],
+            zeta: [0.16, 0.18, 0.21],
             prev_nl: 0.0,
             dt: 0.5 / sample_rate_os,
         }
@@ -33,12 +33,12 @@ impl DimoMembrane {
     }
 
     pub fn set_params(&mut self, freq_hz: f64, damping: f64) {
-        let f1 = freq_hz.clamp(2000.0, 3800.0);
-        let f2 = (f1 * 1.44).min(6800.0);
-        let f3 = (f1 * 1.96).min(8800.0);
+        let f1 = freq_hz.clamp(2100.0, 3900.0);
+        let f2 = (f1 * 1.46).min(7000.0);
+        let f3 = (f1 * 1.98).min(9000.0);
         self.omega = [2.0 * PI * f1, 2.0 * PI * f2, 2.0 * PI * f3];
-        let z = damping.clamp(0.15, 0.34);
-        self.zeta = [z, (z * 1.14).clamp(0.17, 0.38), (z * 1.32).clamp(0.20, 0.44)];
+        let z = damping.clamp(0.13, 0.30);
+        self.zeta = [z, (z * 1.08).clamp(0.14, 0.34), (z * 1.22).clamp(0.16, 0.40)];
     }
 
     fn soft_knee(val: f64, threshold: f64, eps: f64) -> f64 {
@@ -48,17 +48,18 @@ impl DimoMembrane {
 
     pub fn process(&mut self, p_mem: f64, drive_gain: f64, shimmer: f64) -> (f64, f64) {
         let x = (p_mem * drive_gain).clamp(-2.6, 2.6);
-        let pos = Self::soft_knee(x, 0.24, 0.016) - Self::soft_knee(0.0, 0.24, 0.016);
-        let neg = Self::soft_knee(-x, 0.34, 0.022) - Self::soft_knee(0.0, 0.34, 0.022);
-        let nl = pos - 0.52 * neg;
-        let snap = (nl - self.prev_nl) * 11.0;
+        let pos = Self::soft_knee(x, 0.22, 0.0045) - Self::soft_knee(0.0, 0.22, 0.0045);
+        let neg = Self::soft_knee(-x, 0.34, 0.0075) - Self::soft_knee(0.0, 0.34, 0.0075);
+        let nl = pos - 0.45 * neg + 0.16 * pos * pos;
+        let snap = (nl - self.prev_nl) * 13.5;
         self.prev_nl = nl;
-        let excite = (0.52 * nl + 0.68 * snap).clamp(-2.4, 2.4);
+        let paper_grain = nl.abs() * shimmer * 0.22;
+        let excite = (0.48 * nl + 0.72 * snap + paper_grain).clamp(-2.8, 2.8);
 
         let jitter_scale = [
-            1.0 + 0.028 * shimmer,
             1.0 + 0.036 * shimmer,
-            1.0 + 0.044 * shimmer,
+            1.0 + 0.046 * shimmer,
+            1.0 + 0.056 * shimmer,
         ];
 
         let mut v_norm_acc = [0.0; 3];
@@ -84,7 +85,7 @@ impl DimoMembrane {
         let v0 = v_norm_acc[0] * 0.5;
         let v1 = v_norm_acc[1] * 0.5;
         let v2 = v_norm_acc[2] * 0.5;
-        let out = 0.46 * v0 + 0.38 * v1 + 0.24 * v2;
+        let out = 0.42 * v0 + 0.42 * v1 + 0.28 * v2;
         (out, v0)
     }
 }
