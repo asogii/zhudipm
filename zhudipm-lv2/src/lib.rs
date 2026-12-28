@@ -221,13 +221,13 @@ unsafe extern "C" fn run(instance: Lv2Handle, sample_count: u32) {
 
     let targets = [
         plugin.read_control(0, 0.58, 0.0, 1.0),
-        plugin.read_control(1, 0.11, 0.0, 0.4),
-        plugin.read_control(2, 0.76, 0.0, 1.0),
+        plugin.read_control(1, 0.12, 0.0, 0.4),
+        plugin.read_control(2, 0.78, 0.0, 1.0),
         plugin.read_control(3, 2650.0, 2100.0, 3900.0),
         plugin.read_control(4, 0.0, 0.0, 250.0),
         plugin.read_control(5, 5.6, 2.0, 9.0),
         plugin.read_control(6, 0.11, 0.0, 0.25),
-        plugin.read_control(8, 0.12, 0.0, 0.45),
+        plugin.read_control(8, 0.18, 0.0, 0.50),
         10.0_f64.powf(plugin.read_control(9, 0.0, -30.0, 12.0) / 20.0),
     ];
     let bend_range = plugin.read_control(7, 2.0, 1.0, 12.0).round();
@@ -279,12 +279,12 @@ unsafe extern "C" fn run(instance: Lv2Handle, sample_count: u32) {
             output_gain: plugin.smoothers[8].process(targets[8]),
         };
 
-        let out = plugin.voice.tick(voice_params);
+        let (out_l, out_r) = plugin.voice.tick(voice_params);
         if !plugin.out_l.is_null() {
-            *plugin.out_l.add(sample_idx) = out;
+            *plugin.out_l.add(sample_idx) = out_l;
         }
         if !plugin.out_r.is_null() {
-            *plugin.out_r.add(sample_idx) = out;
+            *plugin.out_r.add(sample_idx) = out_r;
         }
     }
 }

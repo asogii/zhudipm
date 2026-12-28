@@ -47,7 +47,7 @@ impl Default for ZhudiParams {
 
             noise_mix: FloatParam::new(
                 "Breath Noise",
-                0.11,
+                0.12,
                 FloatRange::Linear { min: 0.0, max: 0.4 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
@@ -56,7 +56,7 @@ impl Default for ZhudiParams {
 
             membrane: FloatParam::new(
                 "Membrane",
-                0.76,
+                0.78,
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
@@ -118,8 +118,8 @@ impl Default for ZhudiParams {
 
             room_wet: FloatParam::new(
                 "Near Room",
-                0.12,
-                FloatRange::Linear { min: 0.0, max: 0.45 },
+                0.18,
+                FloatRange::Linear { min: 0.0, max: 0.50 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
             .with_value_to_string(formatters::v2s_f32_percentage(0))
@@ -248,9 +248,23 @@ impl Plugin for ZhudiPlugin {
                 output_gain: self.params.gain.smoothed.next() as f64,
             };
 
-            let out = self.voice.tick(voice_params);
-            for sample in channel_samples {
-                *sample = out;
+            let (out_l, out_r) = self.voice.tick(voice_params);
+            if channel_samples.len() == 1 {
+                let mono = 0.5 * (out_l + out_r);
+                for sample in channel_samples {
+                    *sample = mono;
+                }
+            } else {
+                let mut iter = channel_samples.into_iter();
+                if let Some(l) = iter.next() {
+                    *l = out_l;
+                }
+                if let Some(r) = iter.next() {
+                    *r = out_r;
+                }
+                for extra in iter {
+                    *extra = 0.0;
+                }
             }
         }
 
@@ -280,4 +294,3 @@ impl Vst3Plugin for ZhudiPlugin {
 }
 
 nih_export_vst3!(ZhudiPlugin);
-

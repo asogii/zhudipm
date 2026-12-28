@@ -1,13 +1,6 @@
-mod delay;
-mod filter;
-mod membrane;
-mod model;
-mod room;
-
 use hound::{SampleFormat, WavSpec, WavWriter};
-use model::{ControlParams, ZhudiModel};
-use room::NearFieldRoom;
 use std::f64::consts::PI;
+use zhudipm_dsp::{ControlParams, NearFieldRoom, ZhudiModel};
 
 struct NoteEvent {
     start: f64,
@@ -27,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let total_samples = (sample_rate * total_seconds) as usize;
 
     let spec = WavSpec {
-        channels: 1,
+        channels: 2,
         sample_rate: sample_rate as u32,
         bits_per_sample: 16,
         sample_format: SampleFormat::Int,
@@ -42,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.036,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.78,
+            breath_peak: 0.80,
             vibrato_depth: 0.08,
         },
         NoteEvent {
@@ -53,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.80,
+            breath_peak: 0.82,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -64,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.032,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.82,
+            breath_peak: 0.84,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -75,8 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.034,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.86,
-            vibrato_depth: 0.13,
+            breath_peak: 0.88,
+            vibrato_depth: 0.12,
         },
         NoteEvent {
             start: 2.66,
@@ -86,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.035,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.86,
+            breath_peak: 0.88,
             vibrato_depth: 0.06,
         },
         NoteEvent {
@@ -97,8 +90,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 90.0,
             tongued: false,
-            breath_peak: 0.90,
-            vibrato_depth: 0.14,
+            breath_peak: 0.92,
+            vibrato_depth: 0.13,
         },
         NoteEvent {
             start: 4.42,
@@ -108,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.82,
+            breath_peak: 0.84,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -119,8 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.042,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.78,
-            vibrato_depth: 0.12,
+            breath_peak: 0.80,
+            vibrato_depth: 0.11,
         },
     ];
 
@@ -147,10 +140,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_pitch = ev.pitch_hz;
 
             let attack = if ev.tongued {
-                if local_t < 0.009 {
-                    0.06 + (local_t / 0.009) * 1.16
-                } else if local_t < 0.043 {
-                    1.22 - 0.22 * ((local_t - 0.009) / 0.034)
+                if local_t < 0.014 {
+                    let u = local_t / 0.014;
+                    0.08 + 1.10 * u * (2.0 - u)
+                } else if local_t < 0.050 {
+                    let u = (local_t - 0.014) / 0.036;
+                    1.18 - 0.18 * u * u * (3.0 - 2.0 * u)
                 } else {
                     1.0
                 }
@@ -163,8 +158,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|n| n.tongued && (n.start - ev.end).abs() < 0.005)
                 .unwrap_or(false);
 
-            let release = if ev.end - t < 0.22 && idx == notes.len() - 1 {
-                ((ev.end - t) / 0.22).max(0.0)
+            let release = if ev.end - t < 0.24 && idx == notes.len() - 1 {
+                ((ev.end - t) / 0.24).max(0.0)
             } else if next_tongued && ev.end - t < 0.018 {
                 0.06 + 0.94 * ((ev.end - t) / 0.018).max(0.0)
             } else {
@@ -173,18 +168,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let vib_in = ((local_t - 0.16) / 0.22).clamp(0.0, 1.0);
             let vib_out = if idx == notes.len() - 1 {
-                ((ev.end - t) / 0.20).clamp(0.0, 1.0)
+                ((ev.end - t) / 0.22).clamp(0.0, 1.0)
             } else {
                 ((ev.end - t) / 0.09).clamp(0.0, 1.0)
             };
             let vib_fade = vib_in * vib_out;
-            let vib_phase = 2.0 * PI * (5.6 * t + 0.16 * (1.3 * t).sin() + 0.05 * (2.9 * t).cos());
-            let vib_sin = vib_phase.sin();
-            let swell = 0.88 + 0.16 * (local_t / 0.38).min(1.0);
-            let vib_breath = swell + 1.05 * ev.vibrato_depth * vib_fade * vib_sin;
-            let vib_pitch = 0.032 * (ev.vibrato_depth / 0.12) * vib_fade * vib_sin;
+            let vib_phase = 2.0 * PI * (5.5 * t + 0.18 * (1.3 * t).sin() + 0.05 * (2.9 * t).cos());
+            let vib_wave = (vib_phase.sin() + 0.18 * (2.0 * vib_phase).sin()) / 1.12;
+            let swell = 0.89 + 0.15 * (local_t / 0.36).min(1.0);
+            let vib_breath = swell + 1.15 * ev.vibrato_depth * vib_fade * vib_wave;
+            let vib_pitch = 0.14 * (ev.vibrato_depth / 0.11) * vib_fade * vib_wave;
+            let attack_scoop = if ev.tongued {
+                -0.22 * (-local_t / 0.016).exp()
+            } else {
+                0.0
+            };
 
-            bend_semitones = vib_pitch;
+            bend_semitones = vib_pitch + attack_scoop;
             breath = ev.breath_peak * attack * release * vib_breath;
         }
 
@@ -194,14 +194,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bend_semitones,
             breath,
             embouchure: 0.58,
-            noise_mix: 0.11,
-            membrane: 0.76,
+            noise_mix: 0.12,
+            membrane: 0.78,
             membrane_freq_hz: 2650.0,
         });
 
-        let wet = room.process(dry, 0.12);
-        let amp = (wet * i16::MAX as f32) as i16;
-        writer.write_sample(amp)?;
+        let (wet_l, wet_r) = room.process_stereo(dry, 0.18);
+        writer.write_sample((wet_l * i16::MAX as f32) as i16)?;
+        writer.write_sample((wet_r * i16::MAX as f32) as i16)?;
     }
 
     writer.finalize()?;

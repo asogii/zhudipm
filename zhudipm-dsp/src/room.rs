@@ -40,18 +40,18 @@ impl NearFieldRoom {
     pub fn new(sample_rate: f64) -> Self {
         let scale = sample_rate / 48_000.0;
         let lens = [
-            ((911.0 * scale) as usize).max(16),
-            ((1277.0 * scale) as usize).max(16),
-            ((1699.0 * scale) as usize).max(16),
-            ((2243.0 * scale) as usize).max(16),
+            ((1361.0 * scale) as usize).max(16),
+            ((1877.0 * scale) as usize).max(16),
+            ((2503.0 * scale) as usize).max(16),
+            ((3347.0 * scale) as usize).max(16),
         ];
         let mut lp = [OnePole::default(); 4];
         for f in &mut lp {
-            f.set_cutoff(sample_rate, 3600.0);
+            f.set_cutoff(sample_rate, 4600.0);
         }
         Self {
-            ap1: Allpass::new((199.0 * scale) as usize, 0.52),
-            ap2: Allpass::new((331.0 * scale) as usize, 0.48),
+            ap1: Allpass::new((251.0 * scale) as usize, 0.55),
+            ap2: Allpass::new((431.0 * scale) as usize, 0.50),
             lines: [
                 vec![0.0; lens[0]],
                 vec![0.0; lens[1]],
@@ -60,7 +60,7 @@ impl NearFieldRoom {
             ],
             idx: [0; 4],
             lp,
-            feedback: 0.42,
+            feedback: 0.62,
         }
     }
 
@@ -78,7 +78,7 @@ impl NearFieldRoom {
         }
     }
 
-    pub fn process(&mut self, input: f32, wet: f32) -> f32 {
+    pub fn process_stereo(&mut self, input: f32, wet: f32) -> (f32, f32) {
         let x = input as f64;
         let diff = self.ap2.process(self.ap1.process(x));
         let mut d = [0.0; 4];
@@ -90,15 +90,23 @@ impl NearFieldRoom {
         for i in 0..4 {
             let reflected = (d[i] - sum) * self.feedback;
             let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
-            self.lines[i][self.idx[i]] = diff * 0.35 * sign + reflected;
+            self.lines[i][self.idx[i]] = diff * 0.34 * sign + reflected;
             self.idx[i] += 1;
             if self.idx[i] >= self.lines[i].len() {
                 self.idx[i] = 0;
             }
         }
-        let wet_sig = 0.25 * (d[0] - d[1] + d[2] - d[3]);
-        let w = wet.clamp(0.0, 0.5) as f64;
-        let y = (1.0 - 0.32 * w) * x + w * wet_sig;
-        y.clamp(-1.0, 1.0) as f32
+        let wet_l = 0.30 * (d[0] - d[1] + d[2] - d[3]);
+        let wet_r = 0.30 * (d[0] + d[1] - d[2] - d[3]);
+        let w = wet.clamp(0.0, 0.55) as f64;
+        let dry_g = 1.0 - 0.28 * w;
+        let l = (dry_g * x + w * wet_l).clamp(-1.0, 1.0) as f32;
+        let r = (dry_g * x + w * wet_r).clamp(-1.0, 1.0) as f32;
+        (l, r)
+    }
+
+    pub fn process(&mut self, input: f32, wet: f32) -> f32 {
+        let (l, r) = self.process_stereo(input, wet);
+        0.5 * (l + r)
     }
 }

@@ -5,7 +5,3 @@ edition = "2021"
 
 [dev-dependencies]
 hound = "3.5"
-
-[[bin]]
-name = "render_test"
-path = "src/bin/render_test.rs"
