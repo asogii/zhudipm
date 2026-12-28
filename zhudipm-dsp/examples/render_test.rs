@@ -35,8 +35,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.036,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.80,
-            vibrato_depth: 0.08,
+            breath_peak: 0.78,
+            vibrato_depth: 0.07,
         },
         NoteEvent {
             start: 0.75,
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.82,
+            breath_peak: 0.80,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.032,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.84,
+            breath_peak: 0.82,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -68,8 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.034,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.88,
-            vibrato_depth: 0.12,
+            breath_peak: 0.85,
+            vibrato_depth: 0.11,
         },
         NoteEvent {
             start: 2.66,
@@ -79,8 +79,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.035,
             glide_ms: 0.0,
             tongued: true,
-            breath_peak: 0.88,
-            vibrato_depth: 0.06,
+            breath_peak: 0.85,
+            vibrato_depth: 0.05,
         },
         NoteEvent {
             start: 3.18,
@@ -90,8 +90,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 90.0,
             tongued: false,
-            breath_peak: 0.92,
-            vibrato_depth: 0.13,
+            breath_peak: 0.88,
+            vibrato_depth: 0.12,
         },
         NoteEvent {
             start: 4.42,
@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.84,
+            breath_peak: 0.82,
             vibrato_depth: 0.0,
         },
         NoteEvent {
@@ -112,8 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             grace_dur: 0.042,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.80,
-            vibrato_depth: 0.11,
+            breath_peak: 0.78,
+            vibrato_depth: 0.10,
         },
     ];
 
@@ -142,10 +142,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let attack = if ev.tongued {
                 if local_t < 0.014 {
                     let u = local_t / 0.014;
-                    0.08 + 1.10 * u * (2.0 - u)
-                } else if local_t < 0.050 {
-                    let u = (local_t - 0.014) / 0.036;
-                    1.18 - 0.18 * u * u * (3.0 - 2.0 * u)
+                    0.08 + 1.04 * u * (2.0 - u)
+                } else if local_t < 0.054 {
+                    let u = (local_t - 0.014) / 0.040;
+                    1.12 - 0.12 * u * u * (3.0 - 2.0 * u)
                 } else {
                     1.0
                 }
@@ -166,20 +166,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 1.0
             };
 
-            let vib_in = ((local_t - 0.16) / 0.22).clamp(0.0, 1.0);
+            let vib_in = ((local_t - 0.22) / 0.30).clamp(0.0, 1.0);
             let vib_out = if idx == notes.len() - 1 {
                 ((ev.end - t) / 0.22).clamp(0.0, 1.0)
             } else {
                 ((ev.end - t) / 0.09).clamp(0.0, 1.0)
             };
             let vib_fade = vib_in * vib_out;
-            let vib_phase = 2.0 * PI * (5.5 * t + 0.18 * (1.3 * t).sin() + 0.05 * (2.9 * t).cos());
-            let vib_wave = (vib_phase.sin() + 0.18 * (2.0 * vib_phase).sin()) / 1.12;
-            let swell = 0.89 + 0.15 * (local_t / 0.36).min(1.0);
-            let vib_breath = swell + 1.15 * ev.vibrato_depth * vib_fade * vib_wave;
-            let vib_pitch = 0.14 * (ev.vibrato_depth / 0.11) * vib_fade * vib_wave;
+            let vib_phase = 2.0 * PI * (5.4 * t + 0.16 * (1.15 * t).sin() + 0.04 * (2.7 * t).cos());
+            let vib_wave = (vib_phase.sin() + 0.12 * (2.0 * vib_phase).sin()) / 1.08;
+            let swell = 0.91 + 0.12 * (local_t / 0.38).min(1.0);
+            let vib_breath = swell + 0.85 * ev.vibrato_depth * vib_fade * vib_wave;
+            let vib_pitch = 0.065 * (ev.vibrato_depth / 0.11) * vib_fade * vib_wave;
             let attack_scoop = if ev.tongued {
-                -0.22 * (-local_t / 0.016).exp()
+                -0.08 * (-local_t / 0.014).exp()
             } else {
                 0.0
             };
@@ -194,8 +194,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bend_semitones,
             breath,
             embouchure: 0.58,
-            noise_mix: 0.12,
-            membrane: 0.78,
+            noise_mix: 0.11,
+            membrane: 0.76,
             membrane_freq_hz: 2650.0,
         });
 
