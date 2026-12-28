@@ -34,6 +34,44 @@ impl OnePole {
 }
 
 #[derive(Default, Clone, Copy)]
+pub struct Allpass1 {
+    a: f64,
+    x1: f64,
+    y1: f64,
+}
+
+impl Allpass1 {
+    pub fn new(a: f64) -> Self {
+        Self {
+            a: a.clamp(-0.85, 0.85),
+            x1: 0.0,
+            y1: 0.0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.x1 = 0.0;
+        self.y1 = 0.0;
+    }
+
+    pub fn phase_delay_samples(&self, sample_rate: f64, freq_hz: f64) -> f64 {
+        let omega = 2.0 * PI * freq_hz / sample_rate;
+        if omega < 1e-9 {
+            return (1.0 - self.a) / (1.0 + self.a);
+        }
+        let phi = (self.a * omega.sin()).atan2(1.0 + self.a * omega.cos());
+        1.0 - 2.0 * phi / omega
+    }
+
+    pub fn process(&mut self, x: f64) -> f64 {
+        let y = self.a * x + self.x1 - self.a * self.y1;
+        self.x1 = x;
+        self.y1 = y;
+        y
+    }
+}
+
+#[derive(Default, Clone, Copy)]
 pub struct DcBlocker {
     x1: f64,
     y1: f64,
