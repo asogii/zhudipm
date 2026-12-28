@@ -15,6 +15,9 @@ pub struct DimoMembrane {
     tension_env: f64,
     env_atk: f64,
     env_rel: f64,
+    jitter_phase: [f64; 3],
+    jitter_step: [f64; 3],
+    grain_state: u64,
     dt: f64,
 }
 
@@ -39,6 +42,13 @@ impl DimoMembrane {
             tension_env: 0.0,
             env_atk: 1.0 - (-1.0 / (sample_rate_os * 0.004)).exp(),
             env_rel: 1.0 - (-1.0 / (sample_rate_os * 0.022)).exp(),
+            jitter_phase: [0.3, 1.9, 4.1],
+            jitter_step: [
+                2.0 * PI * 3.7 / sample_rate_os,
+                2.0 * PI * 6.1 / sample_rate_os,
+                2.0 * PI * 9.8 / sample_rate_os,
+            ],
+            grain_state: 0xD1B5_4A32_1927_0581,
             dt: 0.25 / sample_rate_os,
         }
     }
@@ -50,6 +60,16 @@ impl DimoMembrane {
         self.w = [0.0; 3];
         self.nl_dc_z = 0.0;
         self.tension_env = 0.0;
+    }
+
+    #[inline]
+    fn next_grain(&mut self) -> f64 {
+        let mut x = self.grain_state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.grain_state = x;
+        (x as f64 / u64::MAX as f64) * 2.0 - 1.0
     }
 
     pub fn set_params(&mut self, freq_hz: f64, damping: f64) {
@@ -77,15 +97,22 @@ impl DimoMembrane {
         let damp_scale = (1.0 - 0.14 * self.tension_env.min(1.0)).max(0.82);
         let w0_dt = self.omega0 * tension_shift * self.dt;
         let zeta0 = 0.36;
+        let jitter_amp = 0.014 * (0.25 + 0.75 * self.tension_env.min(1.2));
+        for i in 0..3 {
+            self.jitter_phase[i] = (self.jitter_phase[i] + self.jitter_step[i]) % (2.0 * PI);
+        }
+        let j0 = self.jitter_phase[0].sin();
+        let j1 = self.jitter_phase[1].cos();
+        let j2 = self.jitter_phase[2].sin();
         let mod_dt = [
-            self.omega[0] * tension_shift * (1.0 + 0.020 * shimmer) * self.dt,
-            self.omega[1] * tension_shift * (1.0 + 0.028 * shimmer) * self.dt,
-            self.omega[2] * tension_shift * (1.0 + 0.036 * shimmer) * self.dt,
+            self.omega[0] * tension_shift * (1.0 + 0.022 * shimmer + jitter_amp * j0) * self.dt,
+            self.omega[1] * tension_shift * (1.0 + 0.034 * shimmer + jitter_amp * 1.25 * j1) * self.dt,
+            self.omega[2] * tension_shift * (1.0 + 0.048 * shimmer + jitter_amp * 1.50 * j2) * self.dt,
         ];
         let z_eff = [
-            self.zeta[0] * damp_scale,
-            self.zeta[1] * damp_scale,
-            self.zeta[2] * damp_scale,
+            self.zeta[0] * damp_scale * (1.0 + 0.08 * j0),
+            self.zeta[1] * damp_scale * (1.0 - 0.07 * j1),
+            self.zeta[2] * damp_scale * (1.0 + 0.10 * j2),
         ];
 
         let mut w0_acc = 0.0;
@@ -111,7 +138,8 @@ impl DimoMembrane {
             self.w0 = self.w0.clamp(-6.0, 6.0);
             w0_acc += self.w0;
 
-            let f_nl_raw = nl_force + 0.08 * nl_force.abs() * shimmer;
+            let grain = self.next_grain() * 0.06 * self.tension_env.min(1.3);
+            let f_nl_raw = nl_force + 0.11 * nl_force.abs() * shimmer + grain * nl_force.abs().min(4.0);
             self.nl_dc_z += self.nl_dc_alpha * (f_nl_raw - self.nl_dc_z);
             let excite = (0.48 * (f_nl_raw - self.nl_dc_z)).clamp(-2.4, 2.4);
 

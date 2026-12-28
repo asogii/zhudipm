@@ -132,7 +132,7 @@ impl ZhudiModel {
         mem_hp.set_highpass(os_rate, 1250.0, 0.65);
 
         let mut mem_lp = Biquad::default();
-        mem_lp.set_lowpass(os_rate, 11500.0, 0.707);
+        mem_lp.set_lowpass(os_rate, 13200.0, 0.62);
 
         let mut out_lp = Biquad::default();
         out_lp.set_lowpass(os_rate, 15500.0, 0.707);
@@ -466,7 +466,7 @@ impl ZhudiModel {
         let mix = shaped_bore * 1.24
             + mem_rad * mem_mix_gain
             + edge_turb * 0.028
-            + air_noise * 0.036
+            + air_noise * 0.046
             + tongue_noise * 0.042
             + hole_click * 0.009;
         let limited = (self.out_dc.process(mix) * 0.78).tanh();
