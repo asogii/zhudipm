@@ -144,7 +144,7 @@ impl ZhudiModel {
         noise_bpf.set_bandpass(os_rate, 2350.0, 0.85);
 
         let mut air_bpf = Biquad::default();
-        air_bpf.set_bandpass(os_rate, 5800.0, 0.95);
+        air_bpf.set_bandpass(os_rate, 5200.0, 0.95);
 
         let mut hole_pop_bpf = Biquad::default();
         hole_pop_bpf.set_bandpass(os_rate, 1050.0, 1.50);
@@ -165,19 +165,19 @@ impl ZhudiModel {
         body_dip.set_peaking(os_rate, 1550.0, 0.88, -2.2);
 
         let mut body_air = Biquad::default();
-        body_air.set_peaking(os_rate, 5600.0, 0.65, 1.0);
+        body_air.set_peaking(os_rate, 5200.0, 0.75, -0.4);
 
         let mut mem_hp = Biquad::default();
         mem_hp.set_highpass(os_rate, 1850.0, 0.70);
 
         let mut mem_deharsh = Biquad::default();
-        mem_deharsh.set_peaking(os_rate, 3650.0, 1.10, -2.8);
+        mem_deharsh.set_peaking(os_rate, 3700.0, 0.90, -3.2);
 
         let mut mem_lp = Biquad::default();
-        mem_lp.set_lowpass(os_rate, 12500.0, 0.62);
+        mem_lp.set_lowpass(os_rate, 8200.0, 0.58);
 
         let mut out_lp = Biquad::default();
-        out_lp.set_lowpass(os_rate, 15000.0, 0.707);
+        out_lp.set_lowpass(os_rate, 11800.0, 0.58);
 
         Self {
             os_rate,
@@ -407,7 +407,7 @@ impl ZhudiModel {
         self.ctrl_div = (self.ctrl_div + 1) & 15;
         if update_ctrl {
             let lp_damp = (1.0 - 0.28 * self.hole_env - 4.2 * half_hole_damp).max(0.42);
-            let hi_smooth = 1.0 - 0.22 * hi_reg;
+            let hi_smooth = 1.0 - 0.26 * hi_reg;
             let hole_cutoff = ((1650.0 + 1.75 * pitch + 1150.0 * breath_eff.powf(1.15))
                 * lp_damp
                 * hi_smooth)
@@ -437,21 +437,21 @@ impl ZhudiModel {
             );
             self.body_warm.set_peaking(
                 self.os_rate,
-                660.0 + 130.0 * reg,
-                0.85,
-                1.3 - 0.3 * hi_reg,
+                660.0 + 340.0 * reg,
+                0.80,
+                1.35 + 0.35 * hi_reg,
             );
             self.body_dip.set_peaking(
                 self.os_rate,
                 1550.0 + 260.0 * reg,
                 0.88,
-                -2.2 - 0.8 * hi_reg,
+                -2.1 - 0.4 * hi_reg,
             );
             self.body_air.set_peaking(
                 self.os_rate,
-                5600.0 + 300.0 * reg,
-                0.65,
-                1.0 - 0.8 * hi_reg,
+                5200.0 + 250.0 * reg,
+                0.75,
+                -0.4 - 1.8 * hi_reg,
             );
             self.sub_bore_bpf
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
@@ -459,14 +459,14 @@ impl ZhudiModel {
             self.mem_hp.set_highpass(self.os_rate, mem_hp_hz, 0.70);
             self.mem_deharsh.set_peaking(
                 self.os_rate,
-                3650.0 + 250.0 * reg,
-                1.10,
-                -3.0 - 2.0 * hi_reg + 0.8 * mem_bloom,
+                3700.0 + 300.0 * reg,
+                0.90,
+                -3.2 - 2.2 * hi_reg - 0.6 * mem_bloom,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
-                (10800.0 + 2200.0 * mem_bloom - 1600.0 * hi_reg).clamp(8800.0, 13200.0),
-                0.62,
+                (8000.0 + 1000.0 * mem_bloom - 1600.0 * hi_reg).clamp(6200.0, 9200.0),
+                0.58,
             );
             self.membrane.set_params(
                 ctrl.membrane_freq_hz + 40.0 + 120.0 * reg,
@@ -631,14 +631,14 @@ impl ZhudiModel {
             .body_air
             .process(self.body_dip.process(self.body_warm.process(bore_rad)));
         let bore_gain = 0.92 - 0.18 * hi_reg;
-        let mem_dyn_mix = 0.86 + 0.26 * mem_bloom;
+        let mem_dyn_mix = 0.86 + 0.20 * mem_bloom;
         let mem_mix_gain =
-            (0.48 - 0.08 * reg - 0.08 * hi_reg).clamp(0.26, 0.48) * mem_amt * mem_dyn_mix;
+            (0.48 - 0.08 * reg - 0.11 * hi_reg).clamp(0.24, 0.48) * mem_amt * mem_dyn_mix;
         let hole_tap_mix = if self.hole_is_up { 0.011 } else { 0.013 };
         let mix = shaped_bore * bore_gain
             + mem_rad * mem_mix_gain
             + edge_turb * 0.13
-            + air_noise * 0.14
+            + air_noise * 0.11
             + tongue_noise * 0.05
             + hole_click * hole_tap_mix;
         let limited = jade_limit(self.out_dc.process(mix) * 0.92);

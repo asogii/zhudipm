@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-const MODE_GAIN: [f64; 3] = [0.72, 1.00, 0.92];
+const MODE_GAIN: [f64; 3] = [0.82, 0.90, 0.62];
 
 #[inline]
 fn smooth_over(x: f64) -> f64 {
@@ -90,7 +90,7 @@ impl DimoMembrane {
         self.omega0 = 2.0 * PI * f0;
         self.omega = [2.0 * PI * f1, 2.0 * PI * f2, 2.0 * PI * f3];
         let z = damping.clamp(0.095, 0.24);
-        self.zeta = [z, (z * 1.08).clamp(0.105, 0.26), (z * 1.20).clamp(0.12, 0.29)];
+        self.zeta = [z, (z * 1.12).clamp(0.105, 0.27), (z * 1.38).clamp(0.13, 0.33)];
     }
 
     pub fn process(&mut self, p_free: f64, drive_gain: f64, shimmer: f64) -> (f64, f64) {
@@ -138,7 +138,7 @@ impl DimoMembrane {
 
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
-            let crinkle_mod = 0.21 * self.crinkle_z * (0.25 + 0.75 * bloom) * self.tension_env.min(1.1);
+            let crinkle_mod = 0.09 * self.crinkle_z * (0.25 + 0.75 * bloom) * self.tension_env.min(1.1);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);
@@ -175,7 +175,7 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        let v_rad = 0.26 * v1 + (0.38 + 0.08 * bloom) * v2 + (0.44 + 0.16 * bloom) * v3;
+        let v_rad = 0.40 * v1 + (0.34 + 0.05 * bloom) * v2 + (0.18 + 0.06 * bloom) * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }
