@@ -34,6 +34,45 @@ impl OnePole {
 }
 
 #[derive(Default, Clone, Copy)]
+pub struct OnePoleShelf {
+    z1: f64,
+    alpha: f64,
+    hf_gain: f64,
+}
+
+impl OnePoleShelf {
+    pub fn reset(&mut self, value: f64) {
+        self.z1 = value;
+    }
+
+    pub fn set_params(&mut self, sample_rate: f64, cutoff_hz: f64, hf_gain: f64) {
+        let fc = cutoff_hz.clamp(20.0, sample_rate * 0.45);
+        let x = (-2.0 * PI * fc / sample_rate).exp();
+        self.alpha = 1.0 - x;
+        self.hf_gain = hf_gain.clamp(0.0, 1.0);
+    }
+
+    pub fn phase_delay_samples(&self, sample_rate: f64, freq_hz: f64) -> f64 {
+        let a = 1.0 - self.alpha;
+        let g = self.hf_gain;
+        let omega = 2.0 * PI * freq_hz / sample_rate;
+        if omega < 1e-9 {
+            return (1.0 - g) * a / self.alpha.max(1e-9);
+        }
+        let cos_w = omega.cos();
+        let sin_w = omega.sin();
+        let den_phi = (a * sin_w).atan2(1.0 - a * cos_w);
+        let num_phi = (g * a * sin_w).atan2(1.0 - a + g * a * (1.0 - cos_w));
+        (den_phi - num_phi) / omega
+    }
+
+    pub fn process(&mut self, input: f64) -> f64 {
+        self.z1 += self.alpha * (input - self.z1);
+        self.hf_gain * input + (1.0 - self.hf_gain) * self.z1
+    }
+}
+
+#[derive(Default, Clone, Copy)]
 pub struct Allpass1 {
     a: f64,
     x1: f64,
