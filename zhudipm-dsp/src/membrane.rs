@@ -5,7 +5,7 @@ const MODE_GAIN: [f64; 3] = [0.92, 1.18, 1.05];
 
 #[inline]
 fn smooth_over(x: f64) -> f64 {
-    0.5 * (x + (x * x + 0.0025).sqrt())
+    0.5 * (x + (x * x + 0.0005).sqrt())
 }
 
 pub struct DimoMembrane {
@@ -149,6 +149,8 @@ impl DimoMembrane {
             let over_pos = smooth_over(u - 0.12);
             let over_neg = smooth_over(-u - 0.17);
             let snap = 9.80 * over_pos * over_pos - 7.10 * over_neg * over_neg;
+            // 仅作用于高频模态激励的绷紧折点项（不扰动主振子稳定性），补充 3.5-8 kHz 脆亮高次谐波
+            let snap_kink = 1.45 * over_pos - 0.95 * over_neg;
             // 增强二次非线性项（0.48 * u^2），补充偶次互调高频谐波
             let nl_force_raw = 0.48 * u * u + 1.05 * u * u * u + snap;
             let nl_force = 12.0 * (nl_force_raw / 12.0).tanh();
@@ -156,7 +158,7 @@ impl DimoMembrane {
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
             let crinkle_mod =
-                0.135 * self.crinkle_z * (0.25 + 0.75 * bloom) * self.tension_env.min(1.1);
+                0.185 * self.crinkle_z * (0.20 + 0.80 * bloom) * self.tension_env.min(1.15);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);

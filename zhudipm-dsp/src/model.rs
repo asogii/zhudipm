@@ -219,7 +219,7 @@ impl ZhudiModel {
             is_slide: false,
             hole_is_up: true,
             hole_env: 0.0,
-            hole_decay: (-1.0 / (os_rate * 0.0045)).exp(),
+            hole_decay: (-1.0 / (os_rate * 0.0034)).exp(),
             chiff_env: 0.0,
             chiff_decay: (-1.0 / (os_rate * 0.011)).exp(),
             tongue_env: 0.0,
@@ -344,7 +344,7 @@ impl ZhudiModel {
                 self.glide_pos = 0.0;
                 let is_up = new_lp > self.start_log_pitch;
                 self.hole_is_up = is_up;
-                let dur_sec = 0.0055 + 0.0045 * (semitones / 12.0).min(1.0);
+                let dur_sec = 0.0038 + 0.0030 * (semitones / 12.0).min(1.0);
                 self.glide_step = 1.0 / (self.os_rate * dur_sec);
                 let leap_weight = (0.48 + 0.52 * (semitones / 7.0).min(1.0)).clamp(0.48, 1.0);
                 if is_up {
@@ -413,7 +413,7 @@ impl ZhudiModel {
         let update_ctrl = self.ctrl_div == 0;
         self.ctrl_div = (self.ctrl_div + 1) & 15;
         if update_ctrl {
-            let lp_damp = (1.0 - 0.52 * self.hole_env - 8.5 * half_hole_damp).max(0.24);
+            let lp_damp = (1.0 - 0.44 * self.hole_env - 7.5 * half_hole_damp).max(0.32);
             // 稳态放宽 2 kHz 以上环路滚降，换指瞬间强柔化高频以避免延迟线扫频感
             let hole_cutoff = ((3200.0 + 2.8 * pitch + 1800.0 * breath_eff.powf(1.05)) * lp_damp)
                 .clamp(1350.0, 9800.0);
@@ -432,8 +432,8 @@ impl ZhudiModel {
             );
             self.air_bpf.set_bandpass(
                 self.os_rate,
-                (5500.0 + 600.0 * breath_eff + 450.0 * hi_reg).clamp(5200.0, 7200.0),
-                0.62,
+                (5800.0 + 750.0 * breath_eff + 500.0 * hi_reg).clamp(5400.0, 7800.0),
+                0.82,
             );
             self.tongue_bpf.set_bandpass(
                 self.os_rate,
@@ -474,7 +474,7 @@ impl ZhudiModel {
                 self.os_rate,
                 4100.0 + 450.0 * reg,
                 0.85,
-                1.2 + 1.0 * mem_bloom + 0.4 * hi_reg,
+                0.8 + 1.8 * mem_bloom + 0.8 * hi_reg,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
