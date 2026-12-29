@@ -313,14 +313,14 @@ impl ZhudiVoice {
                 0.32 + 0.72 * self.velocity.powf(0.85)
             };
 
-            // 非零 CC 设置贴近临界起振点的下限偏置（0.26），保留 CC=0 平滑归零
+            // 非零 CC 设置温和起振偏置（0.18），保留 CC=0 归零与换音气口起伏
             let base = if self.cc_breath_active || self.cc_expr_active {
                 if raw_ctrl <= 0.002 {
                     0.0
                 } else {
                     let g = (raw_ctrl / 0.025).clamp(0.0, 1.0);
                     let gate = g * g * (3.0 - 2.0 * g);
-                    gate * (0.26 + 0.86 * raw_ctrl.powf(0.78))
+                    gate * (0.18 + 0.94 * raw_ctrl.powf(0.84))
                 }
             } else {
                 raw_ctrl

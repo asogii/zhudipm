@@ -44,7 +44,7 @@ impl DimoMembrane {
                 2.0 * PI * (f1 * 1.54),
                 2.0 * PI * (f1 * 2.18),
             ],
-            zeta: [0.085, 0.090, 0.105],
+            zeta: [0.095, 0.100, 0.115],
             nl_dc_z: 0.0,
             nl_dc_alpha: 1.0 - (-2.0 * PI * 90.0 / (sample_rate_os * 4.0)).exp(),
             tension_env: 0.0,
