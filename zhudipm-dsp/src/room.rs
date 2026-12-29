@@ -6,7 +6,7 @@ const ER_GAIN_L: [f64; 8] = [0.28, -0.11, 0.23, -0.17, 0.16, -0.12, 0.11, -0.09]
 const ER_GAIN_R: [f64; 8] = [0.13, 0.27, -0.15, 0.22, -0.13, 0.16, -0.10, 0.12];
 
 const FDN_BASE_48K: [f64; 8] = [1103.0, 1361.0, 1627.0, 1949.0, 2297.0, 2683.0, 3119.0, 3613.0];
-const FDN_LP_HZ: [f64; 8] = [5200.0, 5000.0, 4850.0, 4700.0, 4550.0, 4400.0, 4250.0, 4100.0];
+const FDN_LP_HZ: [f64; 8] = [7800.0, 7600.0, 7400.0, 7200.0, 7000.0, 6850.0, 6700.0, 6550.0];
 const FDN_IN: [f64; 8] = [0.28, -0.24, 0.22, -0.26, 0.25, 0.21, -0.23, -0.23];
 const LFO_RATE_HZ: [f64; 8] = [0.23, 0.29, 0.34, 0.39, 0.43, 0.49, 0.53, 0.59];
 const LFO_DEPTH_48K: [f64; 8] = [2.2, 2.5, 2.8, 3.1, 3.3, 3.6, 3.9, 4.2];
@@ -101,7 +101,7 @@ impl NearFieldRoom {
             er_taps[i] = ((ER_MS[i] * 0.001 * sample_rate) as usize).clamp(1, er_len - 1);
         }
         let mut er_lp = OnePole::default();
-        er_lp.set_cutoff(sample_rate, 6800.0);
+        er_lp.set_cutoff(sample_rate, 9000.0);
         let mut tail_hp_lp = OnePole::default();
         tail_hp_lp.set_cutoff(sample_rate, 220.0);
 

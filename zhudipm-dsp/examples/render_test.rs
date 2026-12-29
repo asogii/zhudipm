@@ -16,7 +16,7 @@ struct NoteEvent {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sample_rate = 48_000.0;
-    let total_seconds = 6.8;
+    let total_seconds = 11.5;
     let total_samples = (sample_rate * total_seconds) as usize;
 
     let spec = WavSpec {
@@ -29,7 +29,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let notes = [
         NoteEvent {
             start: 0.10,
-            end: 0.75,
+            end: 1.35,
+            pitch_hz: 587.33,
+            grace_hz: None,
+            grace_dur: 0.0,
+            glide_ms: 0.0,
+            tongued: true,
+            breath_peak: 0.78,
+            vibrato_depth: 0.09,
+        },
+        NoteEvent {
+            start: 1.55,
+            end: 2.80,
+            pitch_hz: 880.00,
+            grace_hz: None,
+            grace_dur: 0.0,
+            glide_ms: 0.0,
+            tongued: true,
+            breath_peak: 0.84,
+            vibrato_depth: 0.10,
+        },
+        NoteEvent {
+            start: 3.00,
+            end: 4.30,
+            pitch_hz: 1174.66,
+            grace_hz: None,
+            grace_dur: 0.0,
+            glide_ms: 0.0,
+            tongued: true,
+            breath_peak: 0.90,
+            vibrato_depth: 0.11,
+        },
+        NoteEvent {
+            start: 4.75,
+            end: 5.40,
             pitch_hz: 587.33,
             grace_hz: Some(523.25),
             grace_dur: 0.036,
@@ -39,19 +72,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vibrato_depth: 0.09,
         },
         NoteEvent {
-            start: 0.75,
-            end: 1.15,
+            start: 5.40,
+            end: 5.80,
             pitch_hz: 698.46,
             grace_hz: None,
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.56,
+            breath_peak: 0.68,
             vibrato_depth: 0.0,
         },
         NoteEvent {
-            start: 1.15,
-            end: 1.55,
+            start: 5.80,
+            end: 6.20,
             pitch_hz: 783.99,
             grace_hz: Some(880.0),
             grace_dur: 0.032,
@@ -61,8 +94,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vibrato_depth: 0.0,
         },
         NoteEvent {
-            start: 1.55,
-            end: 2.58,
+            start: 6.20,
+            end: 7.23,
             pitch_hz: 880.00,
             grace_hz: Some(783.99),
             grace_dur: 0.034,
@@ -72,8 +105,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vibrato_depth: 0.14,
         },
         NoteEvent {
-            start: 2.66,
-            end: 3.18,
+            start: 7.31,
+            end: 7.83,
             pitch_hz: 1046.50,
             grace_hz: Some(880.0),
             grace_dur: 0.035,
@@ -83,8 +116,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vibrato_depth: 0.07,
         },
         NoteEvent {
-            start: 3.18,
-            end: 4.42,
+            start: 7.83,
+            end: 9.07,
             pitch_hz: 1174.66,
             grace_hz: None,
             grace_dur: 0.0,
@@ -94,19 +127,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             vibrato_depth: 0.15,
         },
         NoteEvent {
-            start: 4.42,
-            end: 4.80,
+            start: 9.07,
+            end: 9.45,
             pitch_hz: 880.00,
             grace_hz: None,
             grace_dur: 0.0,
             glide_ms: 0.0,
             tongued: false,
-            breath_peak: 0.58,
+            breath_peak: 0.70,
             vibrato_depth: 0.0,
         },
         NoteEvent {
-            start: 4.80,
-            end: 6.02,
+            start: 9.45,
+            end: 10.67,
             pitch_hz: 587.33,
             grace_hz: Some(698.46),
             grace_dur: 0.042,
@@ -143,12 +176,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_pitch = ev.pitch_hz;
 
             let attack = if ev.tongued {
-                if local_t < 0.007 {
-                    let u = local_t / 0.007;
-                    0.12 + 1.12 * u * (2.0 - u)
-                } else if local_t < 0.026 {
-                    let u = (local_t - 0.007) / 0.019;
-                    1.24 - 0.24 * u * u * (3.0 - 2.0 * u)
+                if local_t < 0.011 {
+                    let u = local_t / 0.011;
+                    0.10 + 1.06 * u * (2.0 - u)
+                } else if local_t < 0.044 {
+                    let u = (local_t - 0.011) / 0.033;
+                    1.16 - 0.16 * u * u * (3.0 - 2.0 * u)
                 } else {
                     1.0
                 }
@@ -193,18 +226,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let vib_amp_mod = 1.0 + 0.18 * drift1.cos() + 0.14 * drift2.sin();
             let vib_wave =
                 ((vib_phase.sin() + 0.14 * (2.0 * vib_phase).sin()) / 1.09) * vib_amp_mod;
-            let p_pitch = vib_phase - 0.95;
+            let p_pitch = vib_phase - 0.15;
             let vib_pitch_wave = ((p_pitch.sin() + 0.10 * (2.0 * p_pitch).sin()) / 1.06)
                 * (0.92 + 0.16 * drift2.cos());
             let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
             let slow_breath_wander = 0.022 * drift2.sin() + 0.014 * drift1.cos();
-            let swell = 0.78 + 0.24 * (1.0 - (-local_t / 0.34).exp());
+            let swell = if ev.tongued {
+                0.82 + 0.18 * (1.0 - (-local_t / 0.30).exp())
+            } else {
+                0.95 + 0.05 * (1.0 - (-local_t / 0.24).exp())
+            };
             let vib_breath =
-                swell * (1.0 + slow_breath_wander) + 0.62 * ev.vibrato_depth * vib_fade * vib_wave;
-            let vib_pitch = 0.062 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
+                swell * (1.0 + slow_breath_wander) + 1.18 * ev.vibrato_depth * vib_fade * vib_wave;
+            let vib_pitch = 0.026 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
                 + 0.015 * drift2.sin() * vib_fade;
             let attack_scoop = if ev.tongued {
-                -0.055 * (-local_t / 0.010).exp()
+                -0.055 * (-local_t / 0.012).exp()
             } else {
                 0.0
             };
@@ -217,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bend_semitones = vib_pitch + attack_scoop + tail_drop;
             breath = (ev.breath_peak * attack * release * vib_breath).clamp(0.0, 1.25);
             embouchure =
-                (0.58 + 0.052 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave).clamp(0.0, 1.0);
+                (0.58 + 0.032 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave).clamp(0.0, 1.0);
         }
 
         let dry = model.tick(ControlParams {

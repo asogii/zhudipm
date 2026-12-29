@@ -45,6 +45,7 @@ pub struct ZhudiVoice {
     velocity: f64,
     is_tongued: bool,
     note_age: f64,
+    phrase_age: f64,
     release_env: f64,
     pitch_bend: f64,
     poly_tuning: f64,
@@ -73,6 +74,7 @@ impl ZhudiVoice {
             velocity: 0.8,
             is_tongued: false,
             note_age: 0.0,
+            phrase_age: 0.0,
             release_env: 0.0,
             pitch_bend: 0.0,
             poly_tuning: 0.0,
@@ -93,6 +95,7 @@ impl ZhudiVoice {
         self.held_len = 0;
         self.is_tongued = false;
         self.note_age = 0.0;
+        self.phrase_age = 0.0;
         self.release_env = 0.0;
         self.pitch_bend = 0.0;
         self.poly_tuning = 0.0;
@@ -143,6 +146,7 @@ impl ZhudiVoice {
         self.poly_tuning = 0.0;
         if was_empty {
             self.is_tongued = true;
+            self.phrase_age = 0.0;
             self.active_glide_ms = 0.0;
         } else {
             self.is_tongued = false;
@@ -224,7 +228,7 @@ impl ZhudiVoice {
         let vib_amp_mod =
             1.0 + 0.18 * self.vib_drift_phase.cos() + 0.14 * self.vib_drift2_phase.sin();
         let vib_wave = ((p.sin() + 0.14 * (2.0 * p).sin()) / 1.09) * vib_amp_mod;
-        let p_pitch = p - 0.95;
+        let p_pitch = p - 0.15;
         let vib_pitch_wave = ((p_pitch.sin() + 0.10 * (2.0 * p_pitch).sin()) / 1.06)
             * (0.92 + 0.16 * self.vib_drift2_phase.cos());
         let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
@@ -233,6 +237,7 @@ impl ZhudiVoice {
 
         if self.held_len > 0 {
             self.note_age += self.dt;
+            self.phrase_age += self.dt;
             self.release_env = 1.0;
         } else {
             self.release_env = (self.release_env - self.dt / 0.19).max(0.0);
@@ -245,12 +250,12 @@ impl ZhudiVoice {
 
         let breath = if self.release_env > 0.0 {
             let attack = if self.is_tongued {
-                if self.note_age < 0.007 {
-                    let u = self.note_age / 0.007;
-                    0.12 + 1.12 * u * (2.0 - u)
-                } else if self.note_age < 0.026 {
-                    let u = (self.note_age - 0.007) / 0.019;
-                    1.24 - 0.24 * u * u * (3.0 - 2.0 * u)
+                if self.note_age < 0.011 {
+                    let u = self.note_age / 0.011;
+                    0.10 + 1.06 * u * (2.0 - u)
+                } else if self.note_age < 0.044 {
+                    let u = (self.note_age - 0.011) / 0.033;
+                    1.16 - 0.16 * u * u * (3.0 - 2.0 * u)
                 } else {
                     1.0
                 }
@@ -273,14 +278,14 @@ impl ZhudiVoice {
             let swell = if self.cc_breath_active {
                 1.0
             } else {
-                0.78 + 0.24 * (1.0 - (-self.note_age / 0.34).exp())
+                0.82 + 0.18 * (1.0 - (-self.phrase_age / 0.30).exp())
             };
 
             let rel_curve = self.release_env.powf(1.55);
             (base
                 * attack
                 * swell
-                * (1.0 + slow_breath_wander + 0.62 * eff_vib * vib_wave)
+                * (1.0 + slow_breath_wander + 1.18 * eff_vib * vib_wave)
                 * rel_curve)
                 .clamp(0.0, 1.25)
         } else {
@@ -288,7 +293,7 @@ impl ZhudiVoice {
         };
 
         let attack_scoop = if self.is_tongued && self.held_len > 0 {
-            -0.055 * (-self.note_age / 0.010).exp()
+            -0.055 * (-self.note_age / 0.012).exp()
         } else {
             0.0
         };
@@ -298,14 +303,14 @@ impl ZhudiVoice {
             0.0
         };
         let slow_pitch_wander = 0.015 * self.vib_drift2_phase.sin() * auto_fade;
-        let vib_pitch = 0.062 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander;
+        let vib_pitch = 0.026 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander;
         let bend_semitones = self.pitch_bend * params.bend_range
             + self.poly_tuning
             + vib_pitch
             + attack_scoop
             + tail_drop;
         let emb_mod =
-            (params.embouchure + 0.052 * (eff_vib / 0.11) * vib_emb_wave).clamp(0.0, 1.0);
+            (params.embouchure + 0.032 * (eff_vib / 0.11) * vib_emb_wave).clamp(0.0, 1.0);
 
         let dry = self.model.tick(ControlParams {
             fingering_hz: self.fingering_hz,
