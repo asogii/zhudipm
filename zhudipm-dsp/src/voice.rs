@@ -27,7 +27,7 @@ impl Default for VoiceParams {
             vib_rate_hz: 5.5,
             vib_depth: 0.11,
             bend_range: 2.0,
-            room_wet: 0.18,
+            room_wet: 0.22,
             output_gain: 1.0,
         }
     }

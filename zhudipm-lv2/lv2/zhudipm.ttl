@@ -54,7 +54,7 @@
         lv2:index 4 ;
         lv2:symbol "noise_mix" ;
         lv2:name "Breath Noise" ;
-        lv2:default 0.12 ;
+        lv2:default 0.11 ;
         lv2:minimum 0.0 ;
         lv2:maximum 0.4
     ] , [
@@ -63,7 +63,7 @@
         lv2:index 5 ;
         lv2:symbol "membrane" ;
         lv2:name "Membrane" ;
-        lv2:default 0.78 ;
+        lv2:default 0.76 ;
         lv2:minimum 0.0 ;
         lv2:maximum 1.0
     ] , [
@@ -92,7 +92,7 @@
         lv2:index 8 ;
         lv2:symbol "vib_rate" ;
         lv2:name "Vibrato Rate" ;
-        lv2:default 5.6 ;
+        lv2:default 5.5 ;
         lv2:minimum 2.0 ;
         lv2:maximum 9.0 ;
         units:unit units:hz
@@ -121,7 +121,7 @@
         lv2:index 11 ;
         lv2:symbol "room_wet" ;
         lv2:name "Near Room" ;
-        lv2:default 0.18 ;
+        lv2:default 0.22 ;
         lv2:minimum 0.0 ;
         lv2:maximum 0.50
     ] , [

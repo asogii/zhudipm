@@ -47,7 +47,7 @@ impl Default for ZhudiParams {
 
             noise_mix: FloatParam::new(
                 "Breath Noise",
-                0.12,
+                0.11,
                 FloatRange::Linear { min: 0.0, max: 0.4 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
@@ -56,7 +56,7 @@ impl Default for ZhudiParams {
 
             membrane: FloatParam::new(
                 "Membrane",
-                0.78,
+                0.76,
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
@@ -91,7 +91,7 @@ impl Default for ZhudiParams {
 
             vib_rate_hz: FloatParam::new(
                 "Vibrato Rate",
-                5.6,
+                5.5,
                 FloatRange::Linear { min: 2.0, max: 9.0 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
@@ -118,7 +118,7 @@ impl Default for ZhudiParams {
 
             room_wet: FloatParam::new(
                 "Near Room",
-                0.18,
+                0.22,
                 FloatRange::Linear { min: 0.0, max: 0.50 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
