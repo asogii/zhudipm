@@ -234,7 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let vib_amp_mod = 1.0 + 0.18 * drift1.cos() + 0.14 * drift2.sin();
             let vib_wave =
                 ((vib_phase.sin() + 0.14 * (2.0 * vib_phase).sin()) / 1.09) * vib_amp_mod;
-            let p_pitch = vib_phase - 0.15;
+            let p_pitch = vib_phase - 0.20;
             let vib_pitch_wave = ((p_pitch.sin() + 0.10 * (2.0 * p_pitch).sin()) / 1.06)
                 * (0.92 + 0.16 * drift2.cos());
             let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
@@ -249,8 +249,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let vib_breath =
                 swell * (1.0 + slow_breath_wander + micro_breath)
-                    + 1.18 * ev.vibrato_depth * vib_fade * vib_wave;
-            let vib_pitch = 0.026 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
+                    + 0.92 * ev.vibrato_depth * vib_fade * vib_wave;
+            let vib_pitch = 0.085 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
                 + 0.015 * drift2.sin() * vib_fade
                 + micro_pitch;
             let scoop_depth = 0.025 - 0.010 * dyn_u;
@@ -271,7 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             bend_semitones = vib_pitch + attack_scoop + tail_drop;
             breath = (ev.breath_peak * attack * release * vib_breath).clamp(0.0, 1.25);
             embouchure = (0.58 + micro_emb
-                + 0.032 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave)
+                + 0.045 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave)
                 .clamp(0.0, 1.0);
         }
 

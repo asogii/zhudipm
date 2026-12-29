@@ -165,19 +165,19 @@ impl ZhudiModel {
         body_dip.set_peaking(os_rate, 1550.0, 0.88, -2.2);
 
         let mut body_air = Biquad::default();
-        body_air.set_peaking(os_rate, 5200.0, 0.75, -0.4);
+        body_air.set_peaking(os_rate, 5400.0, 0.75, 0.3);
 
         let mut mem_hp = Biquad::default();
         mem_hp.set_highpass(os_rate, 1850.0, 0.70);
 
         let mut mem_deharsh = Biquad::default();
-        mem_deharsh.set_peaking(os_rate, 3700.0, 0.90, -3.2);
+        mem_deharsh.set_peaking(os_rate, 3700.0, 1.15, -1.9);
 
         let mut mem_lp = Biquad::default();
-        mem_lp.set_lowpass(os_rate, 8200.0, 0.58);
+        mem_lp.set_lowpass(os_rate, 9400.0, 0.60);
 
         let mut out_lp = Biquad::default();
-        out_lp.set_lowpass(os_rate, 11800.0, 0.58);
+        out_lp.set_lowpass(os_rate, 13200.0, 0.62);
 
         Self {
             os_rate,
@@ -214,7 +214,7 @@ impl ZhudiModel {
             is_slide: false,
             hole_is_up: true,
             hole_env: 0.0,
-            hole_decay: (-1.0 / (os_rate * 0.0034)).exp(),
+            hole_decay: (-1.0 / (os_rate * 0.0045)).exp(),
             chiff_env: 0.0,
             chiff_decay: (-1.0 / (os_rate * 0.011)).exp(),
             tongue_env: 0.0,
@@ -337,19 +337,19 @@ impl ZhudiModel {
                 self.glide_pos = 0.0;
                 let is_up = new_lp > self.start_log_pitch;
                 self.hole_is_up = is_up;
-                let dur_sec = 0.0015 + 0.0009 * (semitones / 12.0).min(1.0);
+                let dur_sec = 0.0055 + 0.0045 * (semitones / 12.0).min(1.0);
                 self.glide_step = 1.0 / (self.os_rate * dur_sec);
                 let leap_weight = (0.48 + 0.52 * (semitones / 7.0).min(1.0)).clamp(0.48, 1.0);
                 if is_up {
                     let pop_hz = (1280.0 + 0.65 * target_finger).clamp(1450.0, 2600.0);
                     self.hole_pop_bpf.set_bandpass(self.os_rate, pop_hz, 1.85);
-                    self.hole_env = leap_weight;
-                    self.chiff_env = 0.78 * leap_weight;
+                    self.hole_env = 0.80 * leap_weight;
+                    self.chiff_env = 0.58 * leap_weight;
                 } else {
                     let pop_hz = (520.0 + 0.42 * target_finger).clamp(640.0, 1250.0);
                     self.hole_pop_bpf.set_bandpass(self.os_rate, pop_hz, 1.55);
-                    self.hole_env = 1.05 * leap_weight;
-                    self.chiff_env = 0.55 * leap_weight;
+                    self.hole_env = 0.88 * leap_weight;
+                    self.chiff_env = 0.42 * leap_weight;
                 }
             }
         }
@@ -368,8 +368,8 @@ impl ZhudiModel {
                 half_hole_damp = 0.042 * arch;
                 slide_leak = 0.48 * arch;
             } else {
-                half_hole_damp = 0.048 * arch;
-                slide_leak = 0.28 * arch;
+                half_hole_damp = 0.030 * arch;
+                slide_leak = 0.22 * arch;
             }
         } else {
             self.current_log_pitch = self.target_log_pitch;
@@ -449,9 +449,9 @@ impl ZhudiModel {
             );
             self.body_air.set_peaking(
                 self.os_rate,
-                5200.0 + 250.0 * reg,
+                5400.0 + 250.0 * reg,
                 0.75,
-                -0.4 - 1.8 * hi_reg,
+                0.3 - 1.5 * hi_reg,
             );
             self.sub_bore_bpf
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
@@ -460,13 +460,13 @@ impl ZhudiModel {
             self.mem_deharsh.set_peaking(
                 self.os_rate,
                 3700.0 + 300.0 * reg,
-                0.90,
-                -3.2 - 2.2 * hi_reg - 0.6 * mem_bloom,
+                1.15,
+                -1.9 - 1.9 * hi_reg - 0.3 * mem_bloom,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
-                (8000.0 + 1000.0 * mem_bloom - 1600.0 * hi_reg).clamp(6200.0, 9200.0),
-                0.58,
+                (9200.0 + 1300.0 * mem_bloom - 1500.0 * hi_reg).clamp(7400.0, 10800.0),
+                0.60,
             );
             self.membrane.set_params(
                 ctrl.membrane_freq_hz + 40.0 + 120.0 * reg,
@@ -585,7 +585,7 @@ impl ZhudiModel {
         let wall_out = self.wall_shelf.process(fwd2_out);
         let hole_lp_out = self.hole_lp.process(wall_out);
         let hole_disp = self.disp_ap.process(hole_lp_out);
-        let hole_r_drop = if self.hole_is_up { 0.165 } else { 0.210 };
+        let hole_r_drop = if self.hole_is_up { 0.095 } else { 0.125 };
         let r_hole = (0.964 - hole_r_drop * self.hole_env - half_hole_damp).max(0.68);
         let bwd2_in = (-r_hole * hole_disp).clamp(-3.5, 3.5);
         self.hole_env *= self.hole_decay;
@@ -631,9 +631,9 @@ impl ZhudiModel {
             .body_air
             .process(self.body_dip.process(self.body_warm.process(bore_rad)));
         let bore_gain = 0.92 - 0.18 * hi_reg;
-        let mem_dyn_mix = 0.86 + 0.20 * mem_bloom;
+        let mem_dyn_mix = 0.88 + 0.22 * mem_bloom;
         let mem_mix_gain =
-            (0.48 - 0.08 * reg - 0.11 * hi_reg).clamp(0.24, 0.48) * mem_amt * mem_dyn_mix;
+            (0.50 - 0.08 * reg - 0.10 * hi_reg).clamp(0.26, 0.50) * mem_amt * mem_dyn_mix;
         let hole_tap_mix = if self.hole_is_up { 0.011 } else { 0.013 };
         let mix = shaped_bore * bore_gain
             + mem_rad * mem_mix_gain

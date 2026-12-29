@@ -252,7 +252,7 @@ impl ZhudiVoice {
         let vib_amp_mod =
             1.0 + 0.18 * self.vib_drift_phase.cos() + 0.14 * self.vib_drift2_phase.sin();
         let vib_wave = ((p.sin() + 0.14 * (2.0 * p).sin()) / 1.09) * vib_amp_mod;
-        let p_pitch = p - 0.15;
+        let p_pitch = p - 0.20;
         let vib_pitch_wave = ((p_pitch.sin() + 0.10 * (2.0 * p_pitch).sin()) / 1.06)
             * (0.92 + 0.16 * self.vib_drift2_phase.cos());
         let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
@@ -320,7 +320,7 @@ impl ZhudiVoice {
             (base
                 * attack
                 * swell
-                * (1.0 + slow_breath_wander + micro_breath + 1.18 * eff_vib * vib_wave)
+                * (1.0 + slow_breath_wander + micro_breath + 0.92 * eff_vib * vib_wave)
                 * rel_curve)
                 .clamp(0.0, 1.25)
         } else {
@@ -341,7 +341,7 @@ impl ZhudiVoice {
         };
         let slow_pitch_wander = 0.015 * self.vib_drift2_phase.sin() * auto_fade;
         let vib_pitch =
-            0.026 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander + micro_pitch;
+            0.085 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander + micro_pitch;
         let bend_semitones = self.pitch_bend * params.bend_range
             + self.poly_tuning
             + vib_pitch
@@ -349,7 +349,7 @@ impl ZhudiVoice {
             + tail_drop;
         let emb_mod = (params.embouchure
             + micro_emb
-            + 0.032 * (eff_vib / 0.11) * vib_emb_wave)
+            + 0.045 * (eff_vib / 0.11) * vib_emb_wave)
             .clamp(0.0, 1.0);
 
         let dry = self.model.tick(ControlParams {
