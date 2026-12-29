@@ -47,7 +47,7 @@ impl DimoMembrane {
             nl_dc_z: 0.0,
             nl_dc_alpha: 1.0 - (-2.0 * PI * 90.0 / (sample_rate_os * 4.0)).exp(),
             tension_env: 0.0,
-            env_atk: 1.0 - (-1.0 / (sample_rate_os * 0.004)).exp(),
+            env_atk: 1.0 - (-1.0 / (sample_rate_os * 0.009)).exp(),
             env_rel: 1.0 - (-1.0 / (sample_rate_os * 0.022)).exp(),
             jitter_phase: [0.3, 1.9, 4.1],
             jitter_step: [

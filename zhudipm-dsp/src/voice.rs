@@ -281,13 +281,13 @@ impl ZhudiVoice {
         let vel_u = ((self.velocity - 0.25) / 0.75).clamp(0.0, 1.0);
 
         let breath = if self.release_env > 0.0 {
-            let atk_rise = 0.036 - 0.027 * vel_u;
-            let atk_peak = 1.02 + 0.16 * vel_u;
-            let atk_settle = 0.024 + 0.010 * vel_u;
+            let atk_rise = 0.012 - 0.006 * vel_u;
+            let atk_peak = 1.10 + 0.12 * vel_u;
+            let atk_settle = 0.020 + 0.006 * vel_u;
             let attack = if self.is_tongued {
                 if self.note_age < atk_rise {
                     let u = self.note_age / atk_rise;
-                    0.02 + (atk_peak - 0.02) * u * (2.0 - u)
+                    atk_peak * u * (2.0 - u)
                 } else if self.note_age < atk_rise + atk_settle {
                     let u = (self.note_age - atk_rise) / atk_settle;
                     atk_peak - (atk_peak - 1.0) * u * u * (3.0 - 2.0 * u)
@@ -313,7 +313,7 @@ impl ZhudiVoice {
             let swell = if self.cc_breath_active {
                 1.0
             } else {
-                0.82 + 0.18 * (1.0 - (-self.phrase_age / 0.30).exp())
+                0.93 + 0.07 * (1.0 - (-self.phrase_age / 0.22).exp())
             };
 
             let rel_curve = self.release_env.powf(1.55);
@@ -327,8 +327,8 @@ impl ZhudiVoice {
             0.0
         };
 
-        let scoop_depth = 0.085 - 0.040 * vel_u;
-        let scoop_tau = 0.024 - 0.014 * vel_u;
+        let scoop_depth = 0.025 - 0.010 * vel_u;
+        let scoop_tau = 0.012 - 0.004 * vel_u;
         let attack_scoop = if self.is_tongued && self.held_len > 0 {
             -scoop_depth * (-self.note_age / scoop_tau).exp()
         } else {

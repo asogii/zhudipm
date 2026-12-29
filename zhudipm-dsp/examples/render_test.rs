@@ -176,13 +176,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_pitch = ev.pitch_hz;
 
             let dyn_u = ((ev.breath_peak - 0.55) / 0.45).clamp(0.0, 1.0);
-            let atk_rise = 0.030 - 0.020 * dyn_u;
-            let atk_peak = 1.03 + 0.14 * dyn_u;
-            let atk_settle = 0.026 + 0.010 * dyn_u;
+            let atk_rise = 0.011 - 0.005 * dyn_u;
+            let atk_peak = 1.10 + 0.12 * dyn_u;
+            let atk_settle = 0.020 + 0.006 * dyn_u;
             let attack = if ev.tongued {
                 if local_t < atk_rise {
                     let u = local_t / atk_rise;
-                    0.02 + (atk_peak - 0.02) * u * (2.0 - u)
+                    atk_peak * u * (2.0 - u)
                 } else if local_t < atk_rise + atk_settle {
                     let u = (local_t - atk_rise) / atk_settle;
                     atk_peak - (atk_peak - 1.0) * u * u * (3.0 - 2.0 * u)
@@ -243,9 +243,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let micro_pitch = 0.010 * drift3.cos() + 0.008 * drift2.sin();
             let micro_emb = 0.012 * drift3.sin();
             let swell = if ev.tongued {
-                0.82 + 0.18 * (1.0 - (-local_t / 0.30).exp())
+                0.93 + 0.07 * (1.0 - (-local_t / 0.22).exp())
             } else {
-                0.95 + 0.05 * (1.0 - (-local_t / 0.24).exp())
+                0.96 + 0.04 * (1.0 - (-local_t / 0.20).exp())
             };
             let vib_breath =
                 swell * (1.0 + slow_breath_wander + micro_breath)
@@ -253,8 +253,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let vib_pitch = 0.026 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
                 + 0.015 * drift2.sin() * vib_fade
                 + micro_pitch;
-            let scoop_depth = 0.075 - 0.030 * dyn_u;
-            let scoop_tau = 0.020 - 0.010 * dyn_u;
+            let scoop_depth = 0.025 - 0.010 * dyn_u;
+            let scoop_tau = 0.012 - 0.004 * dyn_u;
             let attack_scoop = if ev.tongued {
                 -scoop_depth * (-local_t / scoop_tau).exp()
             } else {

@@ -86,6 +86,7 @@ pub struct ZhudiModel {
     air_bpf: Biquad,
     hole_pop_bpf: Biquad,
     tongue_bpf: Biquad,
+    onset_seed_bpf: Biquad,
     sub_bore_bpf: Biquad,
     body_warm: Biquad,
     body_dip: Biquad,
@@ -149,7 +150,10 @@ impl ZhudiModel {
         hole_pop_bpf.set_bandpass(os_rate, 1050.0, 1.50);
 
         let mut tongue_bpf = Biquad::default();
-        tongue_bpf.set_bandpass(os_rate, 1950.0, 0.65);
+        tongue_bpf.set_bandpass(os_rate, 1100.0, 2.2);
+
+        let mut onset_seed_bpf = Biquad::default();
+        onset_seed_bpf.set_bandpass(os_rate, 587.33, 2.0);
 
         let mut sub_bore_bpf = Biquad::default();
         sub_bore_bpf.set_bandpass(os_rate, 440.0, 4.5);
@@ -214,11 +218,12 @@ impl ZhudiModel {
             chiff_env: 0.0,
             chiff_decay: (-1.0 / (os_rate * 0.011)).exp(),
             tongue_env: 0.0,
-            tongue_decay: (-1.0 / (os_rate * 0.0095)).exp(),
+            tongue_decay: (-1.0 / (os_rate * 0.0085)).exp(),
             noise_bpf,
             air_bpf,
             hole_pop_bpf,
             tongue_bpf,
+            onset_seed_bpf,
             sub_bore_bpf,
             body_warm,
             body_dip,
@@ -389,7 +394,7 @@ impl ZhudiModel {
         let breath_eff = (breath * (1.0 + 0.95 * turb)).clamp(0.0, 1.28);
 
         let bend = self.bend_smooth.process(target_bend);
-        let breath_pitch_semi = 0.09 * (breath_eff - 0.78);
+        let breath_pitch_semi = 0.08 * (breath_eff.max(0.48) - 0.78);
         let pitch = 2.0_f64
             .powf(self.current_log_pitch + (bend + breath_pitch_semi) / 12.0)
             .clamp(200.0, 2800.0);
@@ -419,6 +424,16 @@ impl ZhudiModel {
                 self.os_rate,
                 (1900.0 + 0.75 * pitch + 300.0 * breath_eff).clamp(2000.0, 3800.0),
                 0.85,
+            );
+            self.tongue_bpf.set_bandpass(
+                self.os_rate,
+                (pitch * 1.85).clamp(1100.0, 3400.0),
+                2.2,
+            );
+            self.onset_seed_bpf.set_bandpass(
+                self.os_rate,
+                pitch.clamp(240.0, 2600.0),
+                2.0,
             );
             self.body_warm.set_peaking(
                 self.os_rate,
@@ -462,10 +477,10 @@ impl ZhudiModel {
         let jet_ratio_ss = (0.422 - 0.014 * emb_eff - 0.010 * reg - 0.016 * breath_eff)
             .clamp(0.380, 0.450);
         let jet_ratio = (jet_ratio_ss
-            - 0.048 * breath_slope
-            - 0.068 * self.tongue_env
+            - 0.024 * breath_slope
+            - 0.034 * self.tongue_env
             + 0.08 * turb)
-            .clamp(0.285, 0.455);
+            .clamp(0.335, 0.455);
         let total_delay = self.bore_delay_for(pitch, jet_ratio_ss);
         let (d1, d2) = self.split_bore_delay(total_delay);
         let jet_delay_samples = ((self.os_rate / pitch) * jet_ratio).clamp(2.0, 1024.0);
@@ -480,18 +495,25 @@ impl ZhudiModel {
         let emb_filtered = self.bore_dc.process(self.emb_lp.process(emb_return));
         let env = self.bore_env.process(emb_return.abs());
 
+        let onset_need = (1.0 - (env / 0.24).clamp(0.0, 1.0)).powi(2);
         let jet_offset = (0.26 + 0.08 * emb_eff + 0.05 * (breath_eff - 0.65).clamp(-0.25, 0.45)
             - 0.13 * hi_reg)
             .clamp(0.11, 0.38);
+        let tongue_hit = self.tongue_env;
+        let startup_boost = tongue_hit * onset_need;
         let jet_k = 1.66
             + 0.20 * emb_eff
             + 0.18 * (breath_eff - 0.60).max(0.0)
+            + 0.25 * tongue_hit
+            + 0.40 * startup_boost
             - 0.34 * hi_reg;
-        let jet_gain = (0.195 + 0.055 * emb_eff) * (1.0 - 0.04 * hi_reg);
+        let jet_gain = (0.195 + 0.055 * emb_eff)
+            * (1.0 - 0.04 * hi_reg)
+            * (1.0 + 0.30 * tongue_hit + 0.65 * startup_boost);
         let zero_bias = (-jet_offset).tanh();
         let jet_arg = jet_k * jet_delayed - jet_offset;
         let jet_tanh = jet_arg.tanh();
-        let jet_onset = ((breath_eff - 0.03) / 0.17).clamp(0.0, 1.0);
+        let jet_onset = ((breath_eff - 0.01) / 0.06).clamp(0.0, 1.0);
         let jet_gate = jet_onset * jet_onset * (3.0 - 2.0 * jet_onset);
         let jet_breath = breath_eff.powf(0.78) * jet_gate;
         let jet_drive = -jet_gain * jet_breath * (jet_tanh - zero_bias);
@@ -503,10 +525,10 @@ impl ZhudiModel {
             (breath_eff / 0.10).clamp(0.0, 1.0) * (1.0 - (breath_eff / 0.44).clamp(0.0, 1.0));
         let chiff_boost = 0.28
             + 0.65 / (1.0 + 3.6 * env)
-            + 1.45 * breath_slope
+            + 0.75 * breath_slope
             + 0.70 * self.chiff_env
             + slide_leak
-            + 0.85 * pre_air
+            + 0.30 * pre_air
             + 1.25 * tail_air;
         self.chiff_env *= self.chiff_decay;
         let edge_turb = self.noise_bpf.process(white)
@@ -518,14 +540,21 @@ impl ZhudiModel {
             * noise_mix
             * (breath_eff.powf(1.25) * (0.42 + 0.55 * chiff_boost)
                 + 0.34 * tail_air
-                + 0.45 * pre_air * breath_eff);
+                + 0.15 * pre_air * breath_eff);
         let sub_exc = (white
-            * (0.18 * breath_eff + 0.35 * self.tongue_env + 0.40 * self.chiff_env + 0.65 * breath_slope)
+            * (0.18 * breath_eff + 0.55 * tongue_hit + 0.40 * self.chiff_env + 0.85 * breath_slope)
             + 0.18 * edge_turb)
             * (0.30 + 0.70 * hi_reg)
             * breath_eff;
         let sub_chiff = self.sub_bore_bpf.process(sub_exc);
-        let tongue_noise = self.tongue_bpf.process(white) * noise_mix * self.tongue_env * 0.98;
+        let tongue_noise = self.tongue_bpf.process(white)
+            * (0.06 + 0.65 * noise_mix)
+            * tongue_hit
+            * 1.45;
+        let onset_seed = self.onset_seed_bpf.process(white)
+            * onset_need
+            * (0.95 * tongue_hit + 0.55 * breath_slope)
+            * breath_eff.sqrt();
         self.tongue_env *= self.tongue_decay;
 
         let hole_click = self
@@ -533,7 +562,7 @@ impl ZhudiModel {
             .process(white * self.hole_env * self.hole_env)
             * (0.30 + 0.70 * breath_eff);
 
-        self.jet_delay.push(emb_filtered + 0.46 * edge_turb + 0.28 * tongue_noise);
+        self.jet_delay.push(emb_filtered + 0.46 * edge_turb + 0.55 * tongue_noise);
 
         let p_free = fwd1_out + bwd2_out;
         let reg_taper = (1.0 - 0.12 * reg - 0.12 * hi_reg).clamp(0.70, 1.0);
@@ -566,7 +595,8 @@ impl ZhudiModel {
         let fwd1_in = r_emb * emb_filtered
             + jet_drive
             + 1.10 * edge_turb
-            + 0.78 * tongue_noise
+            + 1.05 * tongue_noise * (0.35 + 0.65 * onset_need)
+            + 0.95 * onset_seed
             + hole_tap_bore * hole_click;
 
         if fwd1_in.is_finite() && fwd2_in.is_finite() && bwd1_in.is_finite() && bwd2_in.is_finite()
@@ -595,7 +625,7 @@ impl ZhudiModel {
         let hole_far = self.hole_rad_delay.read_frac(self.rad_hole_far);
         let hole_blend = (reg / 1.1).clamp(0.0, 1.0);
         let hole_del = hole_far + (hole_near - hole_far) * hole_blend;
-        let bore_rad = 0.74 * mouth_del + (0.34 + 0.02 * reg) * hole_del + 0.24 * sub_chiff;
+        let bore_rad = 0.74 * mouth_del + (0.34 + 0.02 * reg) * hole_del + 0.05 * sub_chiff;
 
         let shaped_bore = self
             .body_air
@@ -609,7 +639,7 @@ impl ZhudiModel {
             + mem_rad * mem_mix_gain
             + edge_turb * 0.13
             + air_noise * 0.14
-            + tongue_noise * 0.055
+            + tongue_noise * 0.05
             + hole_click * hole_tap_mix;
         let limited = jade_limit(self.out_dc.process(mix) * 0.92);
         self.out_lp.process(limited)
