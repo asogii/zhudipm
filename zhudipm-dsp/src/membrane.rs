@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-// 提升 2/3 模态权重（约 4.6 kHz / 6.6 kHz），强化竹笛标志性的清亮膜音
-const MODE_GAIN: [f64; 3] = [0.92, 1.18, 0.78];
+// 收敛 2/3 模态权重（约 4.6 kHz / 6.6 kHz），保留清亮膜音同时减少高音刺耳感
+const MODE_GAIN: [f64; 3] = [0.98, 0.86, 0.52];
 
 #[inline]
 fn smooth_over(x: f64) -> f64 {
@@ -58,7 +58,7 @@ impl DimoMembrane {
             ],
             crinkle_state: 0xD1B5_4A32_1927_0581,
             crinkle_z: 0.0,
-            crinkle_alpha: 1.0 - (-2.0 * PI * 4200.0 / (sample_rate_os * 4.0)).exp(),
+            crinkle_alpha: 1.0 - (-2.0 * PI * 2200.0 / (sample_rate_os * 4.0)).exp(),
             dt: 0.25 / sample_rate_os,
         }
     }
@@ -145,12 +145,12 @@ impl DimoMembrane {
         let mut w_acc = [0.0; 3];
         for _ in 0..4 {
             let u = self.u0;
-            // 降低不对称起振/拍击门限（0.12 / 0.17），让 mp-mf 即可激发清晰膜音
-            let over_pos = smooth_over(u - 0.12);
-            let over_neg = smooth_over(-u - 0.17);
-            let snap = 9.80 * over_pos * over_pos - 7.10 * over_neg * over_neg;
-            // 仅作用于高频模态激励的绷紧折点项（不扰动主振子稳定性），补充 3.5-8 kHz 脆亮高次谐波
-            let snap_kink = 1.45 * over_pos - 0.95 * over_neg;
+            // 回调不对称起振/拍击门限（0.18 / 0.23），避免高音区过早进入硬拍击
+            let over_pos = smooth_over(u - 0.18);
+            let over_neg = smooth_over(-u - 0.23);
+            let snap = 6.20 * over_pos * over_pos - 4.60 * over_neg * over_neg;
+            // 柔化高频模态折点项，消除 3.5-8 kHz 尖锐电子毛刺
+            let snap_kink = 0.50 * over_pos - 0.32 * over_neg;
             // 增强二次非线性项（0.48 * u^2），补充偶次互调高频谐波
             let nl_force_raw = 0.48 * u * u + 1.05 * u * u * u + snap;
             let nl_force = 12.0 * (nl_force_raw / 12.0).tanh();
@@ -158,7 +158,7 @@ impl DimoMembrane {
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
             let crinkle_mod =
-                0.185 * self.crinkle_z * (0.20 + 0.80 * bloom) * self.tension_env.min(1.15);
+                0.060 * self.crinkle_z * (0.20 + 0.80 * bloom) * self.tension_env.min(1.15);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);
@@ -196,8 +196,8 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        // 强化 2/3 模态辐射（4.5-8 kHz）
-        let v_rad = 0.42 * v1 + (0.46 + 0.22 * bloom) * v2 + (0.32 + 0.22 * bloom) * v3;
+        // 平衡 1/2/3 模态辐射，让膜音更酥润不扎耳
+        let v_rad = 0.48 * v1 + (0.38 + 0.16 * bloom) * v2 + (0.22 + 0.14 * bloom) * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }

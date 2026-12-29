@@ -1,4 +1,4 @@
-use crate::filter::OnePole;
+use crate::filter::{OnePole, OnePoleShelf};
 use std::f64::consts::PI;
 
 const ER_MS: [f64; 8] = [5.3, 8.7, 12.1, 16.4, 20.9, 25.3, 30.8, 36.2];
@@ -6,12 +6,12 @@ const ER_GAIN_L: [f64; 8] = [0.28, -0.11, 0.23, -0.17, 0.16, -0.12, 0.11, -0.09]
 const ER_GAIN_R: [f64; 8] = [0.13, 0.27, -0.15, 0.22, -0.13, 0.16, -0.10, 0.12];
 
 const FDN_BASE_48K: [f64; 8] = [1103.0, 1361.0, 1627.0, 1949.0, 2297.0, 2683.0, 3119.0, 3613.0];
-const FDN_LP_HZ: [f64; 8] = [4600.0, 4450.0, 4300.0, 4150.0, 4000.0, 3850.0, 3700.0, 3550.0];
+const FDN_LP_HZ: [f64; 8] = [3800.0, 3650.0, 3500.0, 3350.0, 3200.0, 3050.0, 2900.0, 2750.0];
 const FDN_IN: [f64; 8] = [0.28, -0.24, 0.22, -0.26, 0.25, 0.21, -0.23, -0.23];
 const LFO_RATE_HZ: [f64; 8] = [0.23, 0.29, 0.34, 0.39, 0.43, 0.49, 0.53, 0.59];
 const LFO_DEPTH_48K: [f64; 8] = [2.2, 2.5, 2.8, 3.1, 3.3, 3.6, 3.9, 4.2];
 const LFO_INIT: [f64; 8] = [0.1, 0.9, 1.7, 2.5, 3.3, 4.1, 4.9, 5.7];
-const RT60_SEC: f64 = 1.05;
+const RT60_SEC: f64 = 1.65;
 
 #[inline]
 fn hadamard8(x: &mut [f64; 8]) {
@@ -78,6 +78,7 @@ pub struct NearFieldRoom {
     er_idx: usize,
     er_taps: [usize; 8],
     er_lp: OnePole,
+    dry_air: OnePoleShelf,
     tail_hp_lp: OnePole,
     ap1: Allpass,
     ap2: Allpass,
@@ -101,7 +102,9 @@ impl NearFieldRoom {
             er_taps[i] = ((ER_MS[i] * 0.001 * sample_rate) as usize).clamp(1, er_len - 1);
         }
         let mut er_lp = OnePole::default();
-        er_lp.set_cutoff(sample_rate, 6200.0);
+        er_lp.set_cutoff(sample_rate, 4800.0);
+        let mut dry_air = OnePoleShelf::default();
+        dry_air.set_params(sample_rate, 6800.0, 0.78);
         let mut tail_hp_lp = OnePole::default();
         tail_hp_lp.set_cutoff(sample_rate, 220.0);
 
@@ -128,6 +131,7 @@ impl NearFieldRoom {
             er_idx: 0,
             er_taps,
             er_lp,
+            dry_air,
             tail_hp_lp,
             ap1: Allpass::new((179.0 * scale) as usize, 0.52),
             ap2: Allpass::new((311.0 * scale) as usize, 0.48),
@@ -147,6 +151,7 @@ impl NearFieldRoom {
         self.er_buf.fill(0.0);
         self.er_idx = 0;
         self.er_lp.reset(0.0);
+        self.dry_air.reset(0.0);
         self.tail_hp_lp.reset(0.0);
         self.ap1.reset();
         self.ap2.reset();
@@ -213,12 +218,14 @@ impl NearFieldRoom {
 
         let late_l = 0.28 * (d[0] - d[1] + d[2] - d[3] + d[4] - d[5] + d[6] - d[7]);
         let late_r = 0.28 * (d[0] + d[1] - d[2] - d[3] + d[4] + d[5] - d[6] - d[7]);
-        let wet_l = 0.50 * er_l + 1.05 * late_l;
-        let wet_r = 0.50 * er_r + 1.05 * late_r;
+        let wet_l = 0.72 * er_l + 1.75 * late_l;
+        let wet_r = 0.72 * er_r + 1.75 * late_r;
         let w = wet.clamp(0.0, 0.55) as f64;
-        let dry_g = 1.0 - 0.28 * w;
-        let l = (dry_g * x + w * wet_l).clamp(-1.0, 1.0) as f32;
-        let r = (dry_g * x + w * wet_r).clamp(-1.0, 1.0) as f32;
+        let air_blend = (w / 0.35).clamp(0.0, 1.0);
+        let x_dry = x + air_blend * (self.dry_air.process(x) - x);
+        let dry_g = 1.0 - 0.32 * w;
+        let l = (dry_g * x_dry + w * wet_l).clamp(-1.0, 1.0) as f32;
+        let r = (dry_g * x_dry + w * wet_r).clamp(-1.0, 1.0) as f32;
         (l, r)
     }
 

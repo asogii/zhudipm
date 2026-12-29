@@ -27,7 +27,7 @@ impl Default for VoiceParams {
             vib_rate_hz: 5.5,
             vib_depth: 0.11,
             bend_range: 2.0,
-            room_wet: 0.22,
+            room_wet: 0.32,
             output_gain: 1.0,
         }
     }
@@ -165,8 +165,8 @@ impl ZhudiVoice {
         let was_empty = self.held_len == 0;
         let is_legato_reentry = was_empty
             && note != self.current_note
-            && self.release_age < 0.025
-            && self.release_env > 0.85;
+            && self.release_age < 0.038
+            && self.release_env > 0.80;
         self.push_note(note);
         self.current_note = note;
         self.fingering_hz = Self::midi_to_hz(note);
