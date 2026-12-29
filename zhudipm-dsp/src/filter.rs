@@ -214,6 +214,24 @@ impl Biquad {
         self.a2 = (1.0 - alpha / a) / a0;
     }
 
+    pub fn set_high_shelf(&mut self, sample_rate: f64, freq_hz: f64, q: f64, gain_db: f64) {
+        let f0 = freq_hz.clamp(40.0, sample_rate * 0.45);
+        let q = q.max(0.2);
+        let a = 10.0_f64.powf(gain_db / 40.0);
+        let omega = 2.0 * PI * f0 / sample_rate;
+        let cos_w = omega.cos();
+        let sin_w = omega.sin();
+        let alpha = sin_w / (2.0 * q);
+        let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
+
+        let a0 = (a + 1.0) - (a - 1.0) * cos_w + two_sqrt_a_alpha;
+        self.b0 = (a * ((a + 1.0) + (a - 1.0) * cos_w + two_sqrt_a_alpha)) / a0;
+        self.b1 = (-2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w)) / a0;
+        self.b2 = (a * ((a + 1.0) + (a - 1.0) * cos_w - two_sqrt_a_alpha)) / a0;
+        self.a1 = (2.0 * ((a - 1.0) - (a + 1.0) * cos_w)) / a0;
+        self.a2 = ((a + 1.0) - (a - 1.0) * cos_w - two_sqrt_a_alpha) / a0;
+    }
+
     pub fn process(&mut self, x: f64) -> f64 {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.a1 * y + self.z2;

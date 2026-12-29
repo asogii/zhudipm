@@ -281,9 +281,9 @@ impl ZhudiVoice {
         let vel_u = ((self.velocity - 0.25) / 0.75).clamp(0.0, 1.0);
 
         let breath = if self.release_env > 0.0 {
-            let atk_rise = 0.012 - 0.006 * vel_u;
-            let atk_peak = 1.10 + 0.12 * vel_u;
-            let atk_settle = 0.020 + 0.006 * vel_u;
+            let atk_rise = 0.010 - 0.005 * vel_u;
+            let atk_peak = 1.12 + 0.12 * vel_u;
+            let atk_settle = 0.018 + 0.006 * vel_u;
             let attack = if self.is_tongued {
                 if self.note_age < atk_rise {
                     let u = self.note_age / atk_rise;
@@ -298,16 +298,43 @@ impl ZhudiVoice {
                 1.0
             };
 
-            let expr_mult = if self.cc_expr_active {
-                self.cc_expression
+            // 联合 CC2/CC11 控制：防止二者同时压低时线性相乘导致二次方塌陷，同时保证任一归零即静音
+            let raw_ctrl = if self.cc_breath_active && self.cc_expr_active {
+                if self.cc_breath <= 0.002 || self.cc_expression <= 0.002 {
+                    0.0
+                } else {
+                    self.cc_breath * self.cc_expression.powf(0.45)
+                }
+            } else if self.cc_breath_active {
+                self.cc_breath
+            } else if self.cc_expr_active {
+                (0.32 + 0.72 * self.velocity.powf(0.85)) * self.cc_expression
             } else {
-                1.0
+                0.32 + 0.72 * self.velocity.powf(0.85)
             };
 
-            let base = if self.cc_breath_active {
-                self.cc_breath * 1.15 * expr_mult
+            // 非零 CC 设置贴近临界起振点的下限偏置（0.26），保留 CC=0 平滑归零
+            let base = if self.cc_breath_active || self.cc_expr_active {
+                if raw_ctrl <= 0.002 {
+                    0.0
+                } else {
+                    let g = (raw_ctrl / 0.025).clamp(0.0, 1.0);
+                    let gate = g * g * (3.0 - 2.0 * g);
+                    gate * (0.26 + 0.86 * raw_ctrl.powf(0.78))
+                }
             } else {
-                (0.35 + 0.74 * self.velocity.powf(0.85)) * expr_mult
+                raw_ctrl
+            };
+
+            // 非连音 Note-On 前 16–22 ms 叠加起吹气流瞬态冲量（防止吞掉句首弱倚音/历音）
+            let atk_impulse = if self.is_tongued && base > 0.0 {
+                let tau = 0.016 + 0.006 * (1.0 - vel_u);
+                let rise = (self.note_age / 0.003).clamp(0.0, 1.0);
+                let env = rise * (-self.note_age / tau).exp();
+                let low_need = (1.0 - (base / 0.85).clamp(0.0, 1.0)) * 0.65 + 0.35;
+                (0.18 + 0.14 * vel_u) * low_need * env
+            } else {
+                0.0
             };
 
             let swell = if self.cc_breath_active {
@@ -317,10 +344,8 @@ impl ZhudiVoice {
             };
 
             let rel_curve = self.release_env.powf(1.55);
-            (base
-                * attack
-                * swell
-                * (1.0 + slow_breath_wander + micro_breath + 0.92 * eff_vib * vib_wave)
+            (((base * attack * swell + atk_impulse)
+                * (1.0 + slow_breath_wander + micro_breath + 0.92 * eff_vib * vib_wave))
                 * rel_curve)
                 .clamp(0.0, 1.25)
         } else {

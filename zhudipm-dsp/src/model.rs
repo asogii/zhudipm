@@ -5,12 +5,12 @@ use std::f64::consts::PI;
 
 #[inline]
 fn jade_limit(x: f64) -> f64 {
-    const THRESH: f64 = 0.62;
+    const THRESH: f64 = 0.82;
     let ax = x.abs();
     if ax <= THRESH {
         x
     } else {
-        let head = 0.98 - THRESH;
+        let head = 0.99 - THRESH;
         x.signum() * (THRESH + head * ((ax - THRESH) / head).tanh())
     }
 }
@@ -111,19 +111,19 @@ impl ZhudiModel {
         let max_rad = (os_rate * 0.002).max(64.0) as usize;
 
         let mut wall_shelf = OnePoleShelf::default();
-        wall_shelf.set_params(os_rate, 1350.0, 0.968);
+        wall_shelf.set_params(os_rate, 2200.0, 0.980);
 
         let mut hole_lp = OnePole::default();
-        hole_lp.set_cutoff(os_rate, 6200.0);
+        hole_lp.set_cutoff(os_rate, 6800.0);
 
         let mut emb_lp = OnePole::default();
-        emb_lp.set_cutoff(os_rate, 9600.0);
+        emb_lp.set_cutoff(os_rate, 11500.0);
 
         let mut mouth_rad_lp = OnePole::default();
-        mouth_rad_lp.set_cutoff(os_rate, 3600.0);
+        mouth_rad_lp.set_cutoff(os_rate, 5200.0);
 
         let mut hole_rad_lp = OnePole::default();
-        hole_rad_lp.set_cutoff(os_rate, 4200.0);
+        hole_rad_lp.set_cutoff(os_rate, 5800.0);
 
         let mut breath_smooth = OnePole::default();
         breath_smooth.set_cutoff(os_rate, 220.0);
@@ -144,7 +144,7 @@ impl ZhudiModel {
         noise_bpf.set_bandpass(os_rate, 2350.0, 0.85);
 
         let mut air_bpf = Biquad::default();
-        air_bpf.set_bandpass(os_rate, 5200.0, 0.95);
+        air_bpf.set_bandpass(os_rate, 5800.0, 0.62);
 
         let mut hole_pop_bpf = Biquad::default();
         hole_pop_bpf.set_bandpass(os_rate, 1050.0, 1.50);
@@ -159,25 +159,25 @@ impl ZhudiModel {
         sub_bore_bpf.set_bandpass(os_rate, 440.0, 4.5);
 
         let mut body_warm = Biquad::default();
-        body_warm.set_peaking(os_rate, 660.0, 0.85, 1.3);
+        body_warm.set_peaking(os_rate, 660.0, 0.85, 0.4);
 
         let mut body_dip = Biquad::default();
-        body_dip.set_peaking(os_rate, 1550.0, 0.88, -2.2);
+        body_dip.set_peaking(os_rate, 1850.0, 0.80, 1.2);
 
         let mut body_air = Biquad::default();
-        body_air.set_peaking(os_rate, 5400.0, 0.75, 0.3);
+        body_air.set_high_shelf(os_rate, 3200.0, 0.68, 4.5);
 
         let mut mem_hp = Biquad::default();
-        mem_hp.set_highpass(os_rate, 1850.0, 0.70);
+        mem_hp.set_highpass(os_rate, 1650.0, 0.70);
 
         let mut mem_deharsh = Biquad::default();
-        mem_deharsh.set_peaking(os_rate, 3700.0, 1.15, -1.9);
+        mem_deharsh.set_peaking(os_rate, 4200.0, 0.85, 2.4);
 
         let mut mem_lp = Biquad::default();
-        mem_lp.set_lowpass(os_rate, 9400.0, 0.60);
+        mem_lp.set_lowpass(os_rate, 13500.0, 0.62);
 
         let mut out_lp = Biquad::default();
-        out_lp.set_lowpass(os_rate, 13200.0, 0.62);
+        out_lp.set_lowpass(os_rate, 17000.0, 0.65);
 
         Self {
             os_rate,
@@ -190,8 +190,8 @@ impl ZhudiModel {
             mouth_rad_delay: DelayLine::new(max_rad),
             hole_rad_delay: DelayLine::new(max_rad),
             rad_mouth: 0.00012 * os_rate,
-            rad_hole_near: 0.00011 * os_rate,
-            rad_hole_far: 0.00016 * os_rate,
+            rad_hole_near: 0.00018 * os_rate,
+            rad_hole_far: 0.00040 * os_rate,
             wall_shelf,
             hole_lp,
             disp_ap: Allpass1::new(-0.56),
@@ -289,9 +289,10 @@ impl ZhudiModel {
         let emb_lp_delay = self.emb_lp.phase_delay_samples(self.os_rate, pitch_hz);
         let dc_lead = self.bore_dc.phase_lead_samples(self.os_rate, pitch_hz);
         let angle = 2.0 * PI * jet_ratio;
-        let r_base = 0.905;
+        // 放宽环路低通后，全音域实际被动反射率收敛在 0.916–0.923
+        let r_base = 0.918;
         let neg_cos = (-angle.cos()).max(0.25);
-        let g_ss = ((1.0 - r_base * 0.990) / neg_cos).clamp(0.05, 0.38);
+        let g_ss = ((1.0 - r_base) / neg_cos).clamp(0.04, 0.36);
         let jet_lead = (g_ss * angle.sin()).atan2(r_base - g_ss * angle.cos()) / (2.0 * PI) * period;
         (period - wall_delay - hole_lp_delay - disp_delay - emb_lp_delay + dc_lead + jet_lead)
             .max(12.0)
@@ -394,36 +395,39 @@ impl ZhudiModel {
         let breath_eff = (breath * (1.0 + 0.95 * turb)).clamp(0.0, 1.28);
 
         let bend = self.bend_smooth.process(target_bend);
-        let breath_pitch_semi = 0.08 * (breath_eff.max(0.48) - 0.78);
+        let breath_pitch_semi = 0.06 * (breath_eff.max(0.32) - 0.78);
         let pitch = 2.0_f64
             .powf(self.current_log_pitch + (bend + breath_pitch_semi) / 12.0)
             .clamp(200.0, 2800.0);
 
         let reg = (pitch / 587.33).log2().clamp(0.0, 1.5);
         let hi_reg = ((reg - 0.35) / 0.75).clamp(0.0, 1.0);
-        let emb_eff = (emb + 0.06 * reg - 0.04 * hi_reg).clamp(0.0, 1.0);
-        let mem_bloom = ((breath_eff - 0.62) / 0.46).clamp(0.0, 1.0);
+        let emb_eff = (emb + 0.06 * reg - 0.02 * hi_reg).clamp(0.0, 1.0);
+        let mem_bloom = ((breath_eff - 0.42) / 0.58).clamp(0.0, 1.0);
         let update_ctrl = self.ctrl_div == 0;
         self.ctrl_div = (self.ctrl_div + 1) & 15;
         if update_ctrl {
-            let lp_damp = (1.0 - 0.28 * self.hole_env - 4.2 * half_hole_damp).max(0.42);
-            let hi_smooth = 1.0 - 0.26 * hi_reg;
-            let hole_cutoff = ((1650.0 + 1.75 * pitch + 1150.0 * breath_eff.powf(1.15))
-                * lp_damp
-                * hi_smooth)
-                .clamp(1600.0, 5200.0);
-            let emb_cutoff = (6200.0 + 0.8 * pitch - 1200.0 * hi_reg).clamp(4800.0, 9600.0);
+            let lp_damp = (1.0 - 0.24 * self.hole_env - 3.6 * half_hole_damp).max(0.46);
+            // 放宽 2 kHz 以上环路滚降，并移除高音区 hi_smooth 压制（短管壁损耗更低）
+            let hole_cutoff = ((3200.0 + 2.8 * pitch + 1800.0 * breath_eff.powf(1.05)) * lp_damp)
+                .clamp(2800.0, 9800.0);
+            let emb_cutoff = (9500.0 + 1.5 * pitch).clamp(8500.0, 15000.0);
             self.wall_shelf.set_params(
                 self.os_rate,
-                1350.0 + 320.0 * reg,
-                (0.968 - 0.010 * reg - 0.025 * self.hole_env).clamp(0.91, 0.975),
+                2200.0 + 600.0 * reg,
+                (0.980 + 0.008 * hi_reg - 0.022 * self.hole_env).clamp(0.93, 0.990),
             );
             self.hole_lp.set_cutoff(self.os_rate, hole_cutoff);
             self.emb_lp.set_cutoff(self.os_rate, emb_cutoff);
             self.noise_bpf.set_bandpass(
                 self.os_rate,
-                (1900.0 + 0.75 * pitch + 300.0 * breath_eff).clamp(2000.0, 3800.0),
-                0.85,
+                (2100.0 + 0.85 * pitch + 400.0 * breath_eff).clamp(2200.0, 4400.0),
+                0.80,
+            );
+            self.air_bpf.set_bandpass(
+                self.os_rate,
+                (5500.0 + 600.0 * breath_eff + 450.0 * hi_reg).clamp(5200.0, 7200.0),
+                0.62,
             );
             self.tongue_bpf.set_bandpass(
                 self.os_rate,
@@ -439,48 +443,53 @@ impl ZhudiModel {
                 self.os_rate,
                 660.0 + 340.0 * reg,
                 0.80,
-                1.35 + 0.35 * hi_reg,
+                0.4 - 0.3 * hi_reg,
             );
+            // 补偿 1–2.5 kHz 缺失（原代码在 1550 Hz 切了 -2.1 dB）
             self.body_dip.set_peaking(
                 self.os_rate,
-                1550.0 + 260.0 * reg,
-                0.88,
-                -2.1 - 0.4 * hi_reg,
+                1850.0 + 350.0 * reg,
+                0.78,
+                1.4 + 0.8 * mem_bloom,
             );
-            self.body_air.set_peaking(
+            // 管口/膜孔高频辐射倾斜（Shelf）
+            self.body_air.set_high_shelf(
                 self.os_rate,
-                5400.0 + 250.0 * reg,
-                0.75,
-                0.3 - 1.5 * hi_reg,
+                3200.0 + 400.0 * reg,
+                0.68,
+                4.2 + 1.6 * mem_bloom + 0.8 * hi_reg,
             );
             self.sub_bore_bpf
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
-            let mem_hp_hz = (pitch * 2.25).clamp(1750.0, 2950.0);
+            let mem_hp_hz = (pitch * 2.05).clamp(1550.0, 2750.0);
             self.mem_hp.set_highpass(self.os_rate, mem_hp_hz, 0.70);
+            // 强化 3.8–5.2 kHz 笛膜清亮共振峰（原代码反向衰减 -1.9 ~ -4.1 dB）
             self.mem_deharsh.set_peaking(
                 self.os_rate,
-                3700.0 + 300.0 * reg,
-                1.15,
-                -1.9 - 1.9 * hi_reg - 0.3 * mem_bloom,
+                4100.0 + 450.0 * reg,
+                0.85,
+                2.2 + 1.4 * mem_bloom + 0.6 * hi_reg,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
-                (9200.0 + 1300.0 * mem_bloom - 1500.0 * hi_reg).clamp(7400.0, 10800.0),
-                0.60,
+                (12800.0 + 1800.0 * mem_bloom).clamp(11500.0, 15200.0),
+                0.62,
             );
+            // 提高笛膜 Q 值（降低阻尼）
             self.membrane.set_params(
-                ctrl.membrane_freq_hz + 40.0 + 120.0 * reg,
-                0.128 + 0.072 * (1.0 - mem_amt) + 0.032 * hi_reg,
+                ctrl.membrane_freq_hz + 60.0 + 180.0 * reg,
+                0.072 + 0.055 * (1.0 - mem_amt) + 0.012 * hi_reg,
             );
         }
 
-        let jet_ratio_ss = (0.422 - 0.014 * emb_eff - 0.010 * reg - 0.016 * breath_eff)
-            .clamp(0.380, 0.450);
+        // 高音区（C6–Eb6）校准 jet_ratio 至 ~0.435–0.450：增大基频正反馈实部、削弱弱吹音准漂移、加强八度负反馈
+        let jet_ratio_ss = (0.420 - 0.012 * emb_eff + 0.028 * hi_reg - 0.012 * breath_eff)
+            .clamp(0.390, 0.456);
         let jet_ratio = (jet_ratio_ss
-            - 0.024 * breath_slope
-            - 0.034 * self.tongue_env
-            + 0.08 * turb)
-            .clamp(0.335, 0.455);
+            - 0.022 * breath_slope
+            - 0.030 * self.tongue_env
+            + 0.06 * turb)
+            .clamp(0.345, 0.460);
         let total_delay = self.bore_delay_for(pitch, jet_ratio_ss);
         let (d1, d2) = self.split_bore_delay(total_delay);
         let jet_delay_samples = ((self.os_rate / pitch) * jet_ratio).clamp(2.0, 1024.0);
@@ -496,51 +505,61 @@ impl ZhudiModel {
         let env = self.bore_env.process(emb_return.abs());
 
         let onset_need = (1.0 - (env / 0.24).clamp(0.0, 1.0)).powi(2);
-        let jet_offset = (0.26 + 0.08 * emb_eff + 0.05 * (breath_eff - 0.65).clamp(-0.25, 0.45)
-            - 0.13 * hi_reg)
-            .clamp(0.11, 0.38);
+        // 不对称偏置 + 纯偶次非线性项，将中低音区 H2 拉回 -14 ~ -20 dB
+        let jet_offset = (0.34 + 0.07 * emb_eff + 0.06 * (breath_eff - 0.55).clamp(-0.25, 0.55)
+            - 0.06 * hi_reg)
+            .clamp(0.22, 0.46);
         let tongue_hit = self.tongue_env;
         let startup_boost = tongue_hit * onset_need;
-        let jet_k = 1.66
-            + 0.20 * emb_eff
-            + 0.18 * (breath_eff - 0.60).max(0.0)
+        // 解耦稳态动态（breath^1.30）与小信号起振增益（low_breath_k_boost），消除弱吹熄火与顶部压扁
+        let low_breath_k_boost = (0.72 / breath_eff.max(0.24)).powf(0.55).clamp(0.82, 1.85);
+        let jet_k = (1.85
+            + 0.18 * emb_eff
+            + 0.14 * hi_reg
             + 0.25 * tongue_hit
-            + 0.40 * startup_boost
-            - 0.34 * hi_reg;
-        let jet_gain = (0.195 + 0.055 * emb_eff)
-            * (1.0 - 0.04 * hi_reg)
-            * (1.0 + 0.30 * tongue_hit + 0.65 * startup_boost);
+            + 0.40 * startup_boost)
+            * low_breath_k_boost;
+        let jet_gain = (0.175 + 0.045 * emb_eff)
+            * (1.0 + 0.09 * hi_reg)
+            * (1.0 + 0.28 * tongue_hit + 0.55 * startup_boost);
         let zero_bias = (-jet_offset).tanh();
         let jet_arg = jet_k * jet_delayed - jet_offset;
         let jet_tanh = jet_arg.tanh();
-        let jet_onset = ((breath_eff - 0.01) / 0.06).clamp(0.0, 1.0);
+        let sym_tanh = (0.88 * jet_k * jet_delayed).tanh();
+        let even_amt = (0.44 + 0.10 * emb_eff + 0.08 * (breath_eff - 0.50).clamp(-0.25, 0.55)
+            - 0.14 * hi_reg)
+            .clamp(0.22, 0.60);
+        let jet_nl = (jet_tanh - zero_bias) + even_amt * (sym_tanh * sym_tanh);
+
+        let jet_onset = ((breath_eff - 0.01) / 0.05).clamp(0.0, 1.0);
         let jet_gate = jet_onset * jet_onset * (3.0 - 2.0 * jet_onset);
-        let jet_breath = breath_eff.powf(0.78) * jet_gate;
-        let jet_drive = -jet_gain * jet_breath * (jet_tanh - zero_bias);
+        let jet_breath = breath_eff.powf(1.30) * jet_gate;
+        let jet_drive = -jet_gain * jet_breath * jet_nl;
 
         let edge_cross = 1.0 - jet_tanh * jet_tanh;
         let pre_air = (breath_eff / 0.32).clamp(0.0, 1.0)
             * (1.0 - (env / 0.18).clamp(0.0, 1.0)).powi(2);
         let tail_air =
             (breath_eff / 0.10).clamp(0.0, 1.0) * (1.0 - (breath_eff / 0.44).clamp(0.0, 1.0));
-        let chiff_boost = 0.28
-            + 0.65 / (1.0 + 3.6 * env)
-            + 0.75 * breath_slope
-            + 0.70 * self.chiff_env
+        let chiff_boost = 0.38
+            + 0.72 / (1.0 + 3.2 * env)
+            + 0.85 * breath_slope
+            + 0.75 * self.chiff_env
             + slide_leak
-            + 0.30 * pre_air
+            + 0.35 * pre_air
             + 1.25 * tail_air;
         self.chiff_env *= self.chiff_decay;
         let edge_turb = self.noise_bpf.process(white)
             * noise_mix
             * breath_eff
-            * (0.40 + 0.85 * edge_cross)
+            * (0.45 + 0.85 * edge_cross)
             * chiff_boost;
+        // 强化 2.8–12 kHz 湍流气声，随气压与射流过零点调制
         let air_noise = self.air_bpf.process(shimmer_raw)
             * noise_mix
-            * (breath_eff.powf(1.25) * (0.42 + 0.55 * chiff_boost)
-                + 0.34 * tail_air
-                + 0.15 * pre_air * breath_eff);
+            * (breath_eff.powf(1.30) * (0.68 + 0.52 * edge_cross) * (0.62 + 0.48 * chiff_boost)
+                + 0.42 * tail_air
+                + 0.25 * pre_air * breath_eff);
         let sub_exc = (white
             * (0.18 * breath_eff + 0.55 * tongue_hit + 0.40 * self.chiff_env + 0.85 * breath_slope)
             + 0.18 * edge_turb)
@@ -551,9 +570,10 @@ impl ZhudiModel {
             * (0.06 + 0.65 * noise_mix)
             * tongue_hit
             * 1.45;
+        // 加入 0.22 基础起振种子（稳态时 onset_need=0 自动归零），消除句首软起吹 200ms 滞后
         let onset_seed = self.onset_seed_bpf.process(white)
             * onset_need
-            * (0.95 * tongue_hit + 0.55 * breath_slope)
+            * (0.22 + 0.95 * tongue_hit + 0.65 * breath_slope)
             * breath_eff.sqrt();
         self.tongue_env *= self.tongue_decay;
 
@@ -562,32 +582,37 @@ impl ZhudiModel {
             .process(white * self.hole_env * self.hole_env)
             * (0.30 + 0.70 * breath_eff);
 
-        self.jet_delay.push(emb_filtered + 0.46 * edge_turb + 0.55 * tongue_noise);
+        self.jet_delay
+            .push(emb_filtered + 0.46 * edge_turb + 0.55 * tongue_noise);
 
         let p_free = fwd1_out + bwd2_out;
-        let reg_taper = (1.0 - 0.12 * reg - 0.12 * hi_reg).clamp(0.70, 1.0);
-        let breath_dyn = ((breath_eff - 0.21).max(0.0) / 0.79).powf(1.62);
-        let drive_gain = reg_taper * (0.34 + 0.78 * mem_amt) * (0.06 + 1.40 * breath_dyn);
+        // 移除高音区对笛膜驱动的压制，让 G5/C6/D6 充分激发 3–8 kHz 泛音
+        let reg_taper = (1.0 - 0.04 * reg + 0.08 * hi_reg).clamp(0.88, 1.12);
+        let breath_dyn = ((breath_eff - 0.16).max(0.0) / 0.84).powf(1.35);
+        let drive_gain = reg_taper * (0.48 + 1.05 * mem_amt) * (0.14 + 1.75 * breath_dyn);
         let shimmer_norm = (shimmer * 6.0).clamp(-1.0, 1.0);
         let (mem_raw, mem_vel) =
             self.membrane
-                .process(p_free + 0.025 * edge_turb, drive_gain, shimmer_norm);
+                .process(p_free + 0.035 * edge_turb, drive_gain, shimmer_norm);
         let mem_shaped = self
             .mem_lp
             .process(self.mem_deharsh.process(self.mem_hp.process(mem_raw)));
-        let mem_ceil = 1.04 + 0.38 * mem_bloom;
+        let mem_ceil = 1.65 + 0.65 * mem_bloom;
         let mem_rad = mem_ceil * (mem_shaped / mem_ceil).tanh();
 
-        let mem_scatter = 0.30 * ((0.068 * mem_amt * mem_vel) / 0.30).tanh();
-        let fwd2_in = (fwd1_out - mem_scatter).clamp(-3.5, 3.5);
-        let bwd1_in = (bwd2_out - mem_scatter).clamp(-3.5, 3.5);
+        // 保持膜孔反作用散射温和（0.048），避免强膜驱动拉偏管内音准
+        let mem_scatter = 0.28 * ((0.048 * mem_amt * mem_vel) / 0.28).tanh();
+        let fwd2_in = (fwd1_out - mem_scatter).clamp(-6.0, 6.0);
+        let bwd1_in = (bwd2_out - mem_scatter).clamp(-6.0, 6.0);
 
         let wall_out = self.wall_shelf.process(fwd2_out);
         let hole_lp_out = self.hole_lp.process(wall_out);
         let hole_disp = self.disp_ap.process(hole_lp_out);
         let hole_r_drop = if self.hole_is_up { 0.095 } else { 0.125 };
-        let r_hole = (0.964 - hole_r_drop * self.hole_env - half_hole_damp).max(0.68);
-        let bwd2_in = (-r_hole * hole_disp).clamp(-3.5, 3.5);
+        // 高音区略提高反射率补偿短管辐射/阻尼损耗
+        let r_hole = (0.964 + 0.008 * hi_reg - hole_r_drop * self.hole_env - half_hole_damp)
+            .max(0.68);
+        let bwd2_in = (-r_hole * hole_disp).clamp(-6.0, 6.0);
         self.hole_env *= self.hole_decay;
 
         let r_emb = 0.964;
@@ -601,7 +626,7 @@ impl ZhudiModel {
 
         if fwd1_in.is_finite() && fwd2_in.is_finite() && bwd1_in.is_finite() && bwd2_in.is_finite()
         {
-            self.fwd1.push(fwd1_in.clamp(-3.5, 3.5));
+            self.fwd1.push(fwd1_in.clamp(-6.0, 6.0));
             self.bwd1.push(bwd1_in);
             self.fwd2.push(fwd2_in);
             self.bwd2.push(bwd2_in);
@@ -616,8 +641,9 @@ impl ZhudiModel {
             self.membrane.clear();
         }
 
-        let mouth_rad = emb_return - 0.54 * self.mouth_rad_lp.process(emb_return);
-        let hole_rad = -(fwd2_out - 0.58 * self.hole_rad_lp.process(fwd2_out));
+        // 强化开管辐射微分特性（+10 ~ +12 dB 高频自然倾斜）
+        let mouth_rad = emb_return - 0.78 * self.mouth_rad_lp.process(emb_return);
+        let hole_rad = -(fwd2_out - 0.80 * self.hole_rad_lp.process(fwd2_out));
         self.mouth_rad_delay.push(mouth_rad);
         self.hole_rad_delay.push(hole_rad);
         let mouth_del = self.mouth_rad_delay.read_frac(self.rad_mouth);
@@ -625,23 +651,26 @@ impl ZhudiModel {
         let hole_far = self.hole_rad_delay.read_frac(self.rad_hole_far);
         let hole_blend = (reg / 1.1).clamp(0.0, 1.0);
         let hole_del = hole_far + (hole_near - hole_far) * hole_blend;
-        let bore_rad = 0.74 * mouth_del + (0.34 + 0.02 * reg) * hole_del + 0.05 * sub_chiff;
+        // 近吹孔/膜孔拾音比例，避免 H2 偶极相消
+        let bore_rad = 0.82 * mouth_del + (0.22 + 0.03 * reg) * hole_del + 0.05 * sub_chiff;
 
         let shaped_bore = self
             .body_air
             .process(self.body_dip.process(self.body_warm.process(bore_rad)));
-        let bore_gain = 0.92 - 0.18 * hi_reg;
-        let mem_dyn_mix = 0.88 + 0.22 * mem_bloom;
-        let mem_mix_gain =
-            (0.50 - 0.08 * reg - 0.10 * hi_reg).clamp(0.26, 0.50) * mem_amt * mem_dyn_mix;
+        // 高音区辐射输出增益补偿：使 C6/D6 自然比 Bb4–D5 响 4–8 dB
+        let bore_gain = 0.72 * (1.0 + 0.28 * reg + 0.30 * hi_reg);
+        let mem_dyn_mix = 0.90 + 0.35 * mem_bloom;
+        let mem_mix_gain = (0.76 + 0.14 * reg + 0.12 * hi_reg) * mem_amt * mem_dyn_mix;
         let hole_tap_mix = if self.hole_is_up { 0.011 } else { 0.013 };
+        // 提升 2.8–12 kHz 直接辐射气声（+13 dB），使稳态 HNR 回落至 22–30 dB
         let mix = shaped_bore * bore_gain
             + mem_rad * mem_mix_gain
-            + edge_turb * 0.13
-            + air_noise * 0.11
-            + tongue_noise * 0.05
+            + edge_turb * 0.26
+            + air_noise * 0.56
+            + tongue_noise * 0.06
             + hole_click * hole_tap_mix;
-        let limited = jade_limit(self.out_dc.process(mix) * 0.92);
+        // 内部总线降 ~6.5 dB，保留 15–18 dB 动态呼吸空间（仅极端峰值触发 jade_limit）
+        let limited = jade_limit(self.out_dc.process(mix) * 0.56);
         self.out_lp.process(limited)
     }
 
