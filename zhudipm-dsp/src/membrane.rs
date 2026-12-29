@@ -137,7 +137,7 @@ impl DimoMembrane {
 
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
-            let crinkle_mod = 0.24 * self.crinkle_z * self.tension_env.min(1.1);
+            let crinkle_mod = 0.17 * self.crinkle_z * self.tension_env.min(1.1);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);
@@ -174,7 +174,7 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        let v_rad = 0.34 * v1 + 0.50 * v2 + 0.46 * v3;
+        let v_rad = 0.28 * v1 + 0.42 * v2 + 0.50 * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }

@@ -91,6 +91,7 @@ pub struct ZhudiModel {
     body_dip: Biquad,
     body_air: Biquad,
     mem_hp: Biquad,
+    mem_deharsh: Biquad,
     mem_lp: Biquad,
     out_lp: Biquad,
     out_dc: DcBlocker,
@@ -139,7 +140,7 @@ impl ZhudiModel {
         shimmer_lp.set_cutoff(os_rate, 110.0);
 
         let mut noise_bpf = Biquad::default();
-        noise_bpf.set_bandpass(os_rate, 2350.0, 1.05);
+        noise_bpf.set_bandpass(os_rate, 2350.0, 0.85);
 
         let mut air_bpf = Biquad::default();
         air_bpf.set_bandpass(os_rate, 5800.0, 0.95);
@@ -160,10 +161,13 @@ impl ZhudiModel {
         body_dip.set_peaking(os_rate, 1550.0, 0.88, -2.2);
 
         let mut body_air = Biquad::default();
-        body_air.set_peaking(os_rate, 4800.0, 0.65, 1.2);
+        body_air.set_peaking(os_rate, 5600.0, 0.65, 1.0);
 
         let mut mem_hp = Biquad::default();
         mem_hp.set_highpass(os_rate, 1850.0, 0.70);
+
+        let mut mem_deharsh = Biquad::default();
+        mem_deharsh.set_peaking(os_rate, 3650.0, 1.10, -2.8);
 
         let mut mem_lp = Biquad::default();
         mem_lp.set_lowpass(os_rate, 12500.0, 0.62);
@@ -220,6 +224,7 @@ impl ZhudiModel {
             body_dip,
             body_air,
             mem_hp,
+            mem_deharsh,
             mem_lp,
             out_lp,
             out_dc: DcBlocker::new(os_rate),
@@ -412,7 +417,7 @@ impl ZhudiModel {
             self.noise_bpf.set_bandpass(
                 self.os_rate,
                 (1900.0 + 0.75 * pitch + 300.0 * breath_eff).clamp(2000.0, 3800.0),
-                1.05,
+                0.85,
             );
             self.body_warm.set_peaking(
                 self.os_rate,
@@ -428,14 +433,20 @@ impl ZhudiModel {
             );
             self.body_air.set_peaking(
                 self.os_rate,
-                4800.0 + 350.0 * reg,
+                5600.0 + 300.0 * reg,
                 0.65,
-                1.2 - 1.0 * hi_reg,
+                1.0 - 0.8 * hi_reg,
             );
             self.sub_bore_bpf
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
             let mem_hp_hz = (pitch * 2.25).clamp(1750.0, 2950.0);
             self.mem_hp.set_highpass(self.os_rate, mem_hp_hz, 0.70);
+            self.mem_deharsh.set_peaking(
+                self.os_rate,
+                3650.0 + 250.0 * reg,
+                1.10,
+                -2.8 - 2.0 * hi_reg,
+            );
             self.mem_lp.set_lowpass(
                 self.os_rate,
                 (12000.0 - 1800.0 * hi_reg).clamp(9200.0, 12200.0),
@@ -443,7 +454,7 @@ impl ZhudiModel {
             );
             self.membrane.set_params(
                 ctrl.membrane_freq_hz + 40.0 + 120.0 * reg,
-                0.102 + 0.072 * (1.0 - mem_amt) + 0.028 * hi_reg,
+                0.128 + 0.072 * (1.0 - mem_amt) + 0.032 * hi_reg,
             );
         }
 
@@ -524,8 +535,10 @@ impl ZhudiModel {
         let (mem_raw, mem_vel) =
             self.membrane
                 .process(p_free + 0.025 * edge_turb, drive_gain, shimmer_norm);
-        let mem_shaped = self.mem_lp.process(self.mem_hp.process(mem_raw));
-        let mem_rad = 1.45 * (mem_shaped / 1.45).tanh();
+        let mem_shaped = self
+            .mem_lp
+            .process(self.mem_deharsh.process(self.mem_hp.process(mem_raw)));
+        let mem_rad = 1.15 * (mem_shaped / 1.15).tanh();
 
         let mem_scatter = 0.30 * ((0.068 * mem_amt * mem_vel) / 0.30).tanh();
         let fwd2_in = (fwd1_out - mem_scatter).clamp(-3.5, 3.5);
