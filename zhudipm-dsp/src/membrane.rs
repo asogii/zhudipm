@@ -57,7 +57,7 @@ impl DimoMembrane {
             ],
             crinkle_state: 0xD1B5_4A32_1927_0581,
             crinkle_z: 0.0,
-            crinkle_alpha: 1.0 - (-2.0 * PI * 2400.0 / (sample_rate_os * 4.0)).exp(),
+            crinkle_alpha: 1.0 - (-2.0 * PI * 3200.0 / (sample_rate_os * 4.0)).exp(),
             dt: 0.25 / sample_rate_os,
         }
     }
@@ -89,8 +89,8 @@ impl DimoMembrane {
         let f3 = (f1 * 2.18).min(11800.0);
         self.omega0 = 2.0 * PI * f0;
         self.omega = [2.0 * PI * f1, 2.0 * PI * f2, 2.0 * PI * f3];
-        let z = damping.clamp(0.11, 0.25);
-        self.zeta = [z, (z * 1.08).clamp(0.12, 0.27), (z * 1.20).clamp(0.135, 0.30)];
+        let z = damping.clamp(0.095, 0.24);
+        self.zeta = [z, (z * 1.08).clamp(0.105, 0.26), (z * 1.20).clamp(0.12, 0.29)];
     }
 
     pub fn process(&mut self, p_free: f64, drive_gain: f64, shimmer: f64) -> (f64, f64) {
@@ -106,7 +106,7 @@ impl DimoMembrane {
         let tension_shift = 1.0 + 0.085 * self.tension_env;
         let damp_scale = (1.0 - 0.14 * self.tension_env.min(1.0)).max(0.82);
         let w0_dt = (self.omega0 * tension_shift * self.dt).min(0.35);
-        let zeta0 = 0.46;
+        let zeta0 = 0.40;
         let jitter_amp = 0.014 * (0.25 + 0.75 * self.tension_env.min(1.2));
         for i in 0..3 {
             self.jitter_phase[i] = (self.jitter_phase[i] + self.jitter_step[i]) % (2.0 * PI);
@@ -129,15 +129,15 @@ impl DimoMembrane {
         let mut w_acc = [0.0; 3];
         for _ in 0..4 {
             let u = self.u0;
-            let over_pos = smooth_over(u - 0.22);
-            let over_neg = smooth_over(-u - 0.28);
-            let snap = 7.40 * over_pos * over_pos - 5.20 * over_neg * over_neg;
-            let nl_force_raw = 0.28 * u * u + 0.72 * u * u * u + snap;
-            let nl_force = 9.5 * (nl_force_raw / 9.5).tanh();
+            let over_pos = smooth_over(u - 0.17);
+            let over_neg = smooth_over(-u - 0.24);
+            let snap = 8.20 * over_pos * over_pos - 5.80 * over_neg * over_neg;
+            let nl_force_raw = 0.32 * u * u + 0.85 * u * u * u + snap;
+            let nl_force = 10.0 * (nl_force_raw / 10.0).tanh();
 
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
-            let crinkle_mod = 0.18 * self.crinkle_z * self.tension_env.min(1.1);
+            let crinkle_mod = 0.24 * self.crinkle_z * self.tension_env.min(1.1);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);
@@ -174,7 +174,7 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        let v_rad = 0.28 * v1 + 0.48 * v2 + 0.44 * v3;
+        let v_rad = 0.34 * v1 + 0.50 * v2 + 0.46 * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }
