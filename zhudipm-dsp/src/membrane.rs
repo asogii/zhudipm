@@ -171,9 +171,10 @@ impl DimoMembrane {
             self.w0 = self.w0.clamp(-6.0, 6.0);
             w0_acc += self.w0;
 
-            let f_nl_raw = nl_force * (1.0 + 0.07 * shimmer) + snap.abs().min(4.2) * crinkle_mod;
+            let f_nl_raw = (nl_force + snap_kink) * (1.0 + 0.07 * shimmer)
+                + (snap.abs() + 0.45 * snap_kink.abs()).min(4.5) * crinkle_mod;
             self.nl_dc_z += self.nl_dc_alpha * (f_nl_raw - self.nl_dc_z);
-            let excite = 3.4 * ((0.76 * (f_nl_raw - self.nl_dc_z)) / 3.4).tanh();
+            let excite = 4.6 * ((0.80 * (f_nl_raw - self.nl_dc_z)) / 4.6).tanh();
 
             for i in 0..3 {
                 let w_dt = mod_dt[i];
@@ -196,7 +197,7 @@ impl DimoMembrane {
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
         // 强化 2/3 模态辐射（4.5-8 kHz）
-        let v_rad = 0.44 * v1 + (0.48 + 0.12 * bloom) * v2 + (0.34 + 0.14 * bloom) * v3;
+        let v_rad = 0.42 * v1 + (0.46 + 0.22 * bloom) * v2 + (0.32 + 0.22 * bloom) * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }
