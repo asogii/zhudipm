@@ -175,13 +175,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             glide_ms = ev.glide_ms;
             last_pitch = ev.pitch_hz;
 
+            let dyn_u = ((ev.breath_peak - 0.55) / 0.45).clamp(0.0, 1.0);
+            let atk_rise = 0.030 - 0.020 * dyn_u;
+            let atk_peak = 1.03 + 0.14 * dyn_u;
+            let atk_settle = 0.026 + 0.010 * dyn_u;
             let attack = if ev.tongued {
-                if local_t < 0.011 {
-                    let u = local_t / 0.011;
-                    0.10 + 1.06 * u * (2.0 - u)
-                } else if local_t < 0.044 {
-                    let u = (local_t - 0.011) / 0.033;
-                    1.16 - 0.16 * u * u * (3.0 - 2.0 * u)
+                if local_t < atk_rise {
+                    let u = local_t / atk_rise;
+                    0.02 + (atk_peak - 0.02) * u * (2.0 - u)
+                } else if local_t < atk_rise + atk_settle {
+                    let u = (local_t - atk_rise) / atk_settle;
+                    atk_peak - (atk_peak - 1.0) * u * u * (3.0 - 2.0 * u)
                 } else {
                     1.0
                 }
@@ -200,15 +204,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let release = if ev.end - t < 0.52 && idx == notes.len() - 1 {
                 ((ev.end - t) / 0.52).max(0.0).powf(1.55)
-            } else if has_gap && ev.end - t < 0.11 {
-                ((ev.end - t) / 0.11).max(0.0).powf(1.35)
+            } else if has_gap && ev.end - t < 0.18 {
+                ((ev.end - t) / 0.18).max(0.0).powf(1.55)
             } else if next_tongued && ev.end - t < 0.016 {
                 0.06 + 0.94 * ((ev.end - t) / 0.016).max(0.0)
             } else {
                 1.0
             };
 
-            let vib_in_u = ((local_t - 0.20) / 0.36).clamp(0.0, 1.0);
+            let vib_delay = 0.18 + 0.025 * ((idx * 5) % 4) as f64 - 0.02 * dyn_u;
+            let vib_rate_bias = 0.95 + 0.035 * ((idx * 3) % 4) as f64;
+            let vib_in_u = ((local_t - vib_delay) / 0.38).clamp(0.0, 1.0);
             let vib_in = vib_in_u * vib_in_u * (3.0 - 2.0 * vib_in_u);
             let vib_out = if idx == notes.len() - 1 {
                 ((ev.end - t) / 0.45).clamp(0.0, 1.0)
@@ -218,9 +224,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let vib_fade = vib_in * vib_out;
             let drift1 = 2.0 * PI * 1.13 * t;
             let drift2 = 2.0 * PI * 0.43 * t;
-            let rate_scale = 0.84
+            let drift3 = 2.0 * PI * 2.83 * t;
+            let rate_scale = (0.84
                 + 0.20 * ((local_t - 0.18) / 1.00).clamp(0.0, 1.0)
-                + 0.055 * drift2.sin();
+                + 0.055 * drift2.sin())
+                * vib_rate_bias;
             vib_acc_phase = (vib_acc_phase + 2.0 * PI * 5.5 * rate_scale * dt) % (2.0 * PI);
             let vib_phase = vib_acc_phase + 0.22 * drift1.sin() + 0.14 * drift2.cos();
             let vib_amp_mod = 1.0 + 0.18 * drift1.cos() + 0.14 * drift2.sin();
@@ -231,30 +239,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 * (0.92 + 0.16 * drift2.cos());
             let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
             let slow_breath_wander = 0.022 * drift2.sin() + 0.014 * drift1.cos();
+            let micro_breath = 0.016 * drift3.sin() + 0.010 * (1.41 * drift3 + drift1).cos();
+            let micro_pitch = 0.010 * drift3.cos() + 0.008 * drift2.sin();
+            let micro_emb = 0.012 * drift3.sin();
             let swell = if ev.tongued {
                 0.82 + 0.18 * (1.0 - (-local_t / 0.30).exp())
             } else {
                 0.95 + 0.05 * (1.0 - (-local_t / 0.24).exp())
             };
             let vib_breath =
-                swell * (1.0 + slow_breath_wander) + 1.18 * ev.vibrato_depth * vib_fade * vib_wave;
+                swell * (1.0 + slow_breath_wander + micro_breath)
+                    + 1.18 * ev.vibrato_depth * vib_fade * vib_wave;
             let vib_pitch = 0.026 * (ev.vibrato_depth / 0.11) * vib_fade * vib_pitch_wave
-                + 0.015 * drift2.sin() * vib_fade;
+                + 0.015 * drift2.sin() * vib_fade
+                + micro_pitch;
+            let scoop_depth = 0.075 - 0.030 * dyn_u;
+            let scoop_tau = 0.020 - 0.010 * dyn_u;
             let attack_scoop = if ev.tongued {
-                -0.055 * (-local_t / 0.012).exp()
+                -scoop_depth * (-local_t / scoop_tau).exp()
             } else {
                 0.0
             };
             let tail_drop = if idx == notes.len() - 1 && ev.end - t < 0.52 {
                 -0.12 * (1.0 - ((ev.end - t) / 0.52).max(0.0)).powf(1.5)
+            } else if has_gap && ev.end - t < 0.18 {
+                -0.07 * (1.0 - ((ev.end - t) / 0.18).max(0.0)).powf(1.6)
             } else {
                 0.0
             };
 
             bend_semitones = vib_pitch + attack_scoop + tail_drop;
             breath = (ev.breath_peak * attack * release * vib_breath).clamp(0.0, 1.25);
-            embouchure =
-                (0.58 + 0.032 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave).clamp(0.0, 1.0);
+            embouchure = (0.58 + micro_emb
+                + 0.032 * (ev.vibrato_depth / 0.11) * vib_fade * vib_emb_wave)
+                .clamp(0.0, 1.0);
         }
 
         let dry = model.tick(ControlParams {

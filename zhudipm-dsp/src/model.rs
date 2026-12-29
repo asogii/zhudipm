@@ -397,6 +397,7 @@ impl ZhudiModel {
         let reg = (pitch / 587.33).log2().clamp(0.0, 1.5);
         let hi_reg = ((reg - 0.35) / 0.75).clamp(0.0, 1.0);
         let emb_eff = (emb + 0.06 * reg - 0.04 * hi_reg).clamp(0.0, 1.0);
+        let mem_bloom = ((breath_eff - 0.62) / 0.46).clamp(0.0, 1.0);
         let update_ctrl = self.ctrl_div == 0;
         self.ctrl_div = (self.ctrl_div + 1) & 15;
         if update_ctrl {
@@ -445,11 +446,11 @@ impl ZhudiModel {
                 self.os_rate,
                 3650.0 + 250.0 * reg,
                 1.10,
-                -2.8 - 2.0 * hi_reg,
+                -3.0 - 2.0 * hi_reg + 0.8 * mem_bloom,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
-                (12000.0 - 1800.0 * hi_reg).clamp(9200.0, 12200.0),
+                (10800.0 + 2200.0 * mem_bloom - 1600.0 * hi_reg).clamp(8800.0, 13200.0),
                 0.62,
             );
             self.membrane.set_params(
@@ -490,18 +491,23 @@ impl ZhudiModel {
         let zero_bias = (-jet_offset).tanh();
         let jet_arg = jet_k * jet_delayed - jet_offset;
         let jet_tanh = jet_arg.tanh();
-        let jet_breath = breath_eff.powf(0.78);
+        let jet_onset = ((breath_eff - 0.03) / 0.17).clamp(0.0, 1.0);
+        let jet_gate = jet_onset * jet_onset * (3.0 - 2.0 * jet_onset);
+        let jet_breath = breath_eff.powf(0.78) * jet_gate;
         let jet_drive = -jet_gain * jet_breath * (jet_tanh - zero_bias);
 
         let edge_cross = 1.0 - jet_tanh * jet_tanh;
+        let pre_air = (breath_eff / 0.32).clamp(0.0, 1.0)
+            * (1.0 - (env / 0.18).clamp(0.0, 1.0)).powi(2);
         let tail_air =
-            (breath_eff / 0.12).clamp(0.0, 1.0) * (1.0 - (breath_eff / 0.40).clamp(0.0, 1.0));
+            (breath_eff / 0.10).clamp(0.0, 1.0) * (1.0 - (breath_eff / 0.44).clamp(0.0, 1.0));
         let chiff_boost = 0.28
             + 0.65 / (1.0 + 3.6 * env)
             + 1.45 * breath_slope
             + 0.70 * self.chiff_env
             + slide_leak
-            + 1.15 * tail_air;
+            + 0.85 * pre_air
+            + 1.25 * tail_air;
         self.chiff_env *= self.chiff_decay;
         let edge_turb = self.noise_bpf.process(white)
             * noise_mix
@@ -510,7 +516,9 @@ impl ZhudiModel {
             * chiff_boost;
         let air_noise = self.air_bpf.process(shimmer_raw)
             * noise_mix
-            * (breath_eff.powf(1.25) * (0.45 + 0.55 * chiff_boost) + 0.18 * tail_air);
+            * (breath_eff.powf(1.25) * (0.42 + 0.55 * chiff_boost)
+                + 0.34 * tail_air
+                + 0.45 * pre_air * breath_eff);
         let sub_exc = (white
             * (0.18 * breath_eff + 0.35 * self.tongue_env + 0.40 * self.chiff_env + 0.65 * breath_slope)
             + 0.18 * edge_turb)
@@ -529,8 +537,8 @@ impl ZhudiModel {
 
         let p_free = fwd1_out + bwd2_out;
         let reg_taper = (1.0 - 0.12 * reg - 0.12 * hi_reg).clamp(0.70, 1.0);
-        let breath_dyn = ((breath_eff - 0.18).max(0.0) / 0.82).powf(1.42);
-        let drive_gain = reg_taper * (0.34 + 0.78 * mem_amt) * (0.08 + 1.32 * breath_dyn);
+        let breath_dyn = ((breath_eff - 0.21).max(0.0) / 0.79).powf(1.62);
+        let drive_gain = reg_taper * (0.34 + 0.78 * mem_amt) * (0.06 + 1.40 * breath_dyn);
         let shimmer_norm = (shimmer * 6.0).clamp(-1.0, 1.0);
         let (mem_raw, mem_vel) =
             self.membrane
@@ -538,7 +546,8 @@ impl ZhudiModel {
         let mem_shaped = self
             .mem_lp
             .process(self.mem_deharsh.process(self.mem_hp.process(mem_raw)));
-        let mem_rad = 1.15 * (mem_shaped / 1.15).tanh();
+        let mem_ceil = 1.04 + 0.38 * mem_bloom;
+        let mem_rad = mem_ceil * (mem_shaped / mem_ceil).tanh();
 
         let mem_scatter = 0.30 * ((0.068 * mem_amt * mem_vel) / 0.30).tanh();
         let fwd2_in = (fwd1_out - mem_scatter).clamp(-3.5, 3.5);
@@ -592,7 +601,9 @@ impl ZhudiModel {
             .body_air
             .process(self.body_dip.process(self.body_warm.process(bore_rad)));
         let bore_gain = 0.92 - 0.18 * hi_reg;
-        let mem_mix_gain = (0.48 - 0.08 * reg - 0.08 * hi_reg).clamp(0.26, 0.48) * mem_amt;
+        let mem_dyn_mix = 0.86 + 0.26 * mem_bloom;
+        let mem_mix_gain =
+            (0.48 - 0.08 * reg - 0.08 * hi_reg).clamp(0.26, 0.48) * mem_amt * mem_dyn_mix;
         let hole_tap_mix = if self.hole_is_up { 0.011 } else { 0.013 };
         let mix = shaped_bore * bore_gain
             + mem_rad * mem_mix_gain

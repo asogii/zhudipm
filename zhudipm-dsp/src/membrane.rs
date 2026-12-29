@@ -103,8 +103,9 @@ impl DimoMembrane {
         };
         self.tension_env += env_coeff * (target_env - self.tension_env);
 
+        let bloom = ((self.tension_env - 0.30) / 0.65).clamp(0.0, 1.0);
         let tension_shift = 1.0 + 0.085 * self.tension_env;
-        let damp_scale = (1.0 - 0.14 * self.tension_env.min(1.0)).max(0.82);
+        let damp_scale = (1.0 - 0.19 * self.tension_env.min(1.1)).max(0.76);
         let w0_dt = (self.omega0 * tension_shift * self.dt).min(0.35);
         let zeta0 = 0.40;
         let jitter_amp = 0.014 * (0.25 + 0.75 * self.tension_env.min(1.2));
@@ -137,7 +138,7 @@ impl DimoMembrane {
 
             let crinkle_in = self.next_crinkle();
             self.crinkle_z += self.crinkle_alpha * (crinkle_in - self.crinkle_z);
-            let crinkle_mod = 0.17 * self.crinkle_z * self.tension_env.min(1.1);
+            let crinkle_mod = 0.21 * self.crinkle_z * (0.25 + 0.75 * bloom) * self.tension_env.min(1.1);
 
             let acc0 = drive - (u + nl_force);
             self.w0 = (self.w0 + w0_dt * acc0) / (1.0 + 2.0 * zeta0 * w0_dt);
@@ -174,7 +175,7 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        let v_rad = 0.28 * v1 + 0.42 * v2 + 0.50 * v3;
+        let v_rad = 0.26 * v1 + (0.38 + 0.08 * bloom) * v2 + (0.44 + 0.16 * bloom) * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }
