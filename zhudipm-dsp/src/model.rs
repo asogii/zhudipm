@@ -168,16 +168,16 @@ impl ZhudiModel {
         sub_bore_bpf.set_bandpass(os_rate, 440.0, 4.5);
 
         let mut body_warm = Biquad::default();
-        body_warm.set_peaking(os_rate, 660.0, 0.85, 0.4);
+        body_warm.set_peaking(os_rate, 660.0, 0.85, 1.8);
 
         let mut body_dip = Biquad::default();
-        body_dip.set_peaking(os_rate, 1850.0, 0.80, 1.2);
+        body_dip.set_peaking(os_rate, 1850.0, 0.80, -0.6);
 
         let mut body_air = Biquad::default();
-        body_air.set_high_shelf(os_rate, 3200.0, 0.68, 4.0);
+        body_air.set_high_shelf(os_rate, 3200.0, 0.68, 1.2);
 
         let mut mem_hp = Biquad::default();
-        mem_hp.set_highpass(os_rate, 1650.0, 0.70);
+        mem_hp.set_highpass(os_rate, 2050.0, 0.70);
 
         let mut mem_deharsh = Biquad::default();
         mem_deharsh.set_peaking(os_rate, 6100.0, 1.15, -0.8);
@@ -466,25 +466,25 @@ impl ZhudiModel {
                 self.os_rate,
                 660.0 + 340.0 * reg,
                 0.80,
-                0.4 - 0.3 * hi_reg,
+                1.8 - 0.3 * hi_reg,
             );
             // 补偿 1–2.5 kHz 缺失（原代码在 1550 Hz 切了 -2.1 dB）
             self.body_dip.set_peaking(
                 self.os_rate,
                 1850.0 + 350.0 * reg,
                 0.78,
-                1.4 + 0.8 * mem_bloom,
+                -0.6,
             );
             // 管口/膜孔高频辐射倾斜（Shelf）
             self.body_air.set_high_shelf(
                 self.os_rate,
                 3200.0 + 400.0 * reg,
                 0.68,
-                4.0 + 1.2 * mem_bloom - 0.5 * hi_reg,
+                1.2 + 0.4 * mem_bloom - 0.5 * hi_reg,
             );
             self.sub_bore_bpf
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
-            let mem_hp_hz = (pitch * 2.05).clamp(1550.0, 2750.0);
+            let mem_hp_hz = (pitch * 2.05).clamp(2050.0, 2750.0);
             self.mem_hp.set_highpass(self.os_rate, mem_hp_hz, 0.70);
             // 温和压制 6–7.5 kHz 高音金属尖刺峰，保留 3–5 kHz 竹膜清脆感
             self.mem_deharsh.set_peaking(

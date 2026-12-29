@@ -47,6 +47,7 @@ pub struct ZhudiVoice {
     note_age: f64,
     phrase_age: f64,
     release_env: f64,
+    release_age: f64,
     pitch_bend: f64,
     poly_tuning: f64,
     mod_wheel: f64,
@@ -54,6 +55,10 @@ pub struct ZhudiVoice {
     cc_breath_active: bool,
     cc_expression: f64,
     cc_expr_active: bool,
+    rpn_msb: u8,
+    rpn_lsb: u8,
+    rpn_bend_semi: f64,
+    rpn_bend_active: bool,
     vib_phase: f64,
     vib_drift_phase: f64,
     vib_drift2_phase: f64,
@@ -80,6 +85,7 @@ impl ZhudiVoice {
             note_age: 0.0,
             phrase_age: 0.0,
             release_env: 0.0,
+            release_age: 1.0,
             pitch_bend: 0.0,
             poly_tuning: 0.0,
             mod_wheel: 0.0,
@@ -87,6 +93,10 @@ impl ZhudiVoice {
             cc_breath_active: false,
             cc_expression: 1.0,
             cc_expr_active: false,
+            rpn_msb: 127,
+            rpn_lsb: 127,
+            rpn_bend_semi: 2.0,
+            rpn_bend_active: false,
             vib_phase: 0.0,
             vib_drift_phase: 0.0,
             vib_drift2_phase: 0.0,
@@ -105,6 +115,7 @@ impl ZhudiVoice {
         self.note_age = 0.0;
         self.phrase_age = 0.0;
         self.release_env = 0.0;
+        self.release_age = 1.0;
         self.pitch_bend = 0.0;
         self.poly_tuning = 0.0;
         self.mod_wheel = 0.0;
@@ -112,6 +123,10 @@ impl ZhudiVoice {
         self.cc_breath_active = false;
         self.cc_expression = 1.0;
         self.cc_expr_active = false;
+        self.rpn_msb = 127;
+        self.rpn_lsb = 127;
+        self.rpn_bend_semi = 2.0;
+        self.rpn_bend_active = false;
         self.active_glide_ms = 0.0;
         self.vib_phase = 0.0;
         self.vib_drift_phase = 0.0;
@@ -148,14 +163,19 @@ impl ZhudiVoice {
 
     pub fn note_on(&mut self, note: u8, velocity: f32, glide_ms: f64) {
         let was_empty = self.held_len == 0;
+        let is_legato_reentry = was_empty
+            && note != self.current_note
+            && self.release_age < 0.025
+            && self.release_env > 0.85;
         self.push_note(note);
         self.current_note = note;
         self.fingering_hz = Self::midi_to_hz(note);
         self.velocity = (velocity as f64).clamp(0.05, 1.0);
         self.note_age = 0.0;
         self.release_env = 1.0;
+        self.release_age = 0.0;
         self.poly_tuning = 0.0;
-        if was_empty {
+        if was_empty && !is_legato_reentry {
             self.is_tongued = true;
             self.phrase_age = 0.0;
             self.active_glide_ms = 0.0;
@@ -210,12 +230,26 @@ impl ZhudiVoice {
                     self.cc_breath_active = true;
                 }
             }
+            6 => {
+                if self.rpn_msb == 0 && self.rpn_lsb == 0 {
+                    self.rpn_bend_semi = (v * 127.0).round();
+                    self.rpn_bend_active = true;
+                }
+            }
+            38 => {
+                if self.rpn_msb == 0 && self.rpn_lsb == 0 && self.rpn_bend_active {
+                    let cents = (v * 127.0).round() / 100.0;
+                    self.rpn_bend_semi = self.rpn_bend_semi.floor() + cents;
+                }
+            }
             11 => {
                 if self.cc_expr_active || v > 0.01 {
                     self.cc_expression = v;
                     self.cc_expr_active = true;
                 }
             }
+            100 => self.rpn_lsb = (v * 127.0).round() as u8,
+            101 => self.rpn_msb = (v * 127.0).round() as u8,
             120 => self.reset(),
             121 => {
                 self.mod_wheel = 0.0;
@@ -224,6 +258,10 @@ impl ZhudiVoice {
                 self.cc_breath_active = false;
                 self.cc_expression = 1.0;
                 self.cc_expr_active = false;
+                self.rpn_msb = 127;
+                self.rpn_lsb = 127;
+                self.rpn_bend_semi = 2.0;
+                self.rpn_bend_active = false;
             }
             123 => self.held_len = 0,
             _ => {}
@@ -265,8 +303,10 @@ impl ZhudiVoice {
             self.note_age += self.dt;
             self.phrase_age += self.dt;
             self.release_env = 1.0;
+            self.release_age = 0.0;
         } else {
             self.release_env = (self.release_env - self.dt / 0.24).max(0.0);
+            self.release_age += self.dt;
         }
 
         let micro_pitch = (0.010 * self.micro_phase.cos()
@@ -275,14 +315,21 @@ impl ZhudiVoice {
         let micro_emb = 0.012 * self.micro_phase.sin() * self.release_env;
 
         let auto_u = ((self.note_age - self.vib_delay_sec) / 0.38).clamp(0.0, 1.0);
-        let auto_fade =
-            auto_u * auto_u * (3.0 - 2.0 * auto_u) * self.release_env * self.release_env;
+        let auto_fade = if self.cc_breath_active {
+            0.0
+        } else {
+            auto_u * auto_u * (3.0 - 2.0 * auto_u) * self.release_env * self.release_env
+        };
         let eff_vib = (params.vib_depth * auto_fade).max(self.mod_wheel * 0.18);
         let vel_u = ((self.velocity - 0.25) / 0.75).clamp(0.0, 1.0);
 
         let breath = if self.release_env > 0.0 {
             let atk_rise = 0.010 - 0.005 * vel_u;
-            let atk_peak = 1.12 + 0.12 * vel_u;
+            let atk_peak = if self.cc_breath_active {
+                1.04 + 0.04 * vel_u
+            } else {
+                1.12 + 0.12 * vel_u
+            };
             let atk_settle = 0.018 + 0.006 * vel_u;
             let attack = if self.is_tongued {
                 if self.note_age < atk_rise {
@@ -298,13 +345,9 @@ impl ZhudiVoice {
                 1.0
             };
 
-            // 联合 CC2/CC11 控制：防止二者同时压低时线性相乘导致二次方塌陷，同时保证任一归零即静音
+            // 联合 CC2/CC11 控制：镜像曲线 1:1 透传，独立压低任一控制器同样生效
             let raw_ctrl = if self.cc_breath_active && self.cc_expr_active {
-                if self.cc_breath <= 0.002 || self.cc_expression <= 0.002 {
-                    0.0
-                } else {
-                    self.cc_breath * self.cc_expression.powf(0.45)
-                }
+                self.cc_breath.min(self.cc_expression)
             } else if self.cc_breath_active {
                 self.cc_breath
             } else if self.cc_expr_active {
@@ -313,14 +356,14 @@ impl ZhudiVoice {
                 0.32 + 0.72 * self.velocity.powf(0.85)
             };
 
-            // 非零 CC 设置温和起振偏置（0.18），保留 CC=0 归零与换音气口起伏
+            // 放宽低气压过渡区至 CC≈8，偏置降到 0.05，收尾自然滑入气声
             let base = if self.cc_breath_active || self.cc_expr_active {
                 if raw_ctrl <= 0.002 {
                     0.0
                 } else {
-                    let g = (raw_ctrl / 0.025).clamp(0.0, 1.0);
+                    let g = (raw_ctrl / 0.065).clamp(0.0, 1.0);
                     let gate = g * g * (3.0 - 2.0 * g);
-                    gate * (0.14 + 1.00 * raw_ctrl.powf(0.95))
+                    gate * (0.05 + 0.96 * raw_ctrl)
                 }
             } else {
                 raw_ctrl
@@ -332,7 +375,8 @@ impl ZhudiVoice {
                 let rise = (self.note_age / 0.003).clamp(0.0, 1.0);
                 let env = rise * (-self.note_age / tau).exp();
                 let low_need = (1.0 - (base / 0.85).clamp(0.0, 1.0)) * 0.65 + 0.35;
-                (0.18 + 0.14 * vel_u) * low_need * env
+                let cc_scale = if self.cc_breath_active { 0.30 } else { 1.0 };
+                (0.18 + 0.14 * vel_u) * low_need * env * cc_scale
             } else {
                 0.0
             };
@@ -367,7 +411,12 @@ impl ZhudiVoice {
         let slow_pitch_wander = 0.015 * self.vib_drift2_phase.sin() * auto_fade;
         let vib_pitch =
             0.072 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander + micro_pitch;
-        let bend_semitones = self.pitch_bend * params.bend_range
+        let bend_range = if self.rpn_bend_active {
+            self.rpn_bend_semi
+        } else {
+            params.bend_range
+        };
+        let bend_semitones = self.pitch_bend * bend_range
             + self.poly_tuning
             + vib_pitch
             + attack_scoop

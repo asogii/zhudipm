@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
 // 提升 2/3 模态权重（约 4.6 kHz / 6.6 kHz），强化竹笛标志性的清亮膜音
-const MODE_GAIN: [f64; 3] = [0.92, 1.18, 1.05];
+const MODE_GAIN: [f64; 3] = [0.92, 1.18, 0.78];
 
 #[inline]
 fn smooth_over(x: f64) -> f64 {
@@ -138,7 +138,7 @@ impl DimoMembrane {
         let z_eff = [
             self.zeta[0] * damp_scale * (1.0 + 0.08 * j0),
             self.zeta[1] * damp_scale * (1.0 - 0.07 * j1),
-            self.zeta[2] * damp_scale * (1.0 + 0.10 * j2),
+            self.zeta[2] * (1.0 + 0.15 * self.tension_env.min(1.1)) * (1.0 + 0.10 * j2),
         ];
 
         let mut w0_acc = 0.0;
