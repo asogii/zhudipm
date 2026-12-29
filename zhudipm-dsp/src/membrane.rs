@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
-// 收敛 2/3 模态权重（约 4.6 kHz / 6.6 kHz），保留清亮膜音同时减少高音刺耳感
-const MODE_GAIN: [f64; 3] = [0.98, 0.86, 0.52];
+// 微提 1/2 模态（3–5 kHz 银亮光泽），继续压住 3 模态（6.5 kHz+）防刺耳
+const MODE_GAIN: [f64; 3] = [1.00, 0.92, 0.50];
 
 #[inline]
 fn smooth_over(x: f64) -> f64 {
@@ -196,8 +196,8 @@ impl DimoMembrane {
         let v1 = w_acc[0] * 0.25;
         let v2 = w_acc[1] * 0.25;
         let v3 = w_acc[2] * 0.25;
-        // 平衡 1/2/3 模态辐射，让膜音更酥润不扎耳
-        let v_rad = 0.48 * v1 + (0.38 + 0.16 * bloom) * v2 + (0.22 + 0.14 * bloom) * v3;
+        // 略放回 1/2 模态清亮泛光，同时保持 3 模态温和
+        let v_rad = 0.50 * v1 + (0.41 + 0.18 * bloom) * v2 + (0.20 + 0.13 * bloom) * v3;
         let v_junction = 0.36 * w0_avg + 0.42 * v1 + 0.22 * v2;
         (v_rad, v_junction)
     }

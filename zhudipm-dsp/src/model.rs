@@ -77,6 +77,7 @@ pub struct ZhudiModel {
     glide_pos: f64,
     glide_step: f64,
     is_slide: bool,
+    since_note_change: f64,
     hole_is_up: bool,
     hole_env: f64,
     hole_decay: f64,
@@ -168,7 +169,7 @@ impl ZhudiModel {
         sub_bore_bpf.set_bandpass(os_rate, 440.0, 4.5);
 
         let mut body_warm = Biquad::default();
-        body_warm.set_peaking(os_rate, 640.0, 0.80, 2.6);
+        body_warm.set_peaking(os_rate, 640.0, 0.80, 1.7);
 
         let mut body_dip = Biquad::default();
         body_dip.set_peaking(os_rate, 1850.0, 0.80, -0.6);
@@ -180,10 +181,10 @@ impl ZhudiModel {
         mem_hp.set_highpass(os_rate, 2050.0, 0.70);
 
         let mut mem_deharsh = Biquad::default();
-        mem_deharsh.set_peaking(os_rate, 5600.0, 1.05, -1.6);
+        mem_deharsh.set_peaking(os_rate, 6050.0, 1.15, -1.5);
 
         let mut mem_lp = Biquad::default();
-        mem_lp.set_lowpass(os_rate, 8600.0, 0.58);
+        mem_lp.set_lowpass(os_rate, 9000.0, 0.58);
 
         let mut out_lp = Biquad::default();
         out_lp.set_lowpass(os_rate, 17000.0, 0.65);
@@ -223,6 +224,7 @@ impl ZhudiModel {
             glide_pos: 1.0,
             glide_step: 0.0,
             is_slide: false,
+            since_note_change: 1.0,
             hole_is_up: true,
             hole_env: 0.0,
             hole_decay: (-1.0 / (os_rate * 0.0052)).exp(),
@@ -277,6 +279,7 @@ impl ZhudiModel {
         self.jet_even_dc.reset(0.0);
         self.pitch_initialized = false;
         self.glide_pos = 1.0;
+        self.since_note_change = 1.0;
         self.hole_is_up = true;
         self.hole_env = 0.0;
         self.chiff_env = 0.0;
@@ -323,6 +326,11 @@ impl ZhudiModel {
     fn tick_os(&mut self, ctrl: ControlParams) -> f64 {
         let target_finger = ctrl.fingering_hz.clamp(220.0, 2600.0);
         let target_bend = ctrl.bend_semitones.clamp(-12.0, 12.0);
+        if self.prev_breath < 0.05 {
+            self.since_note_change = 0.0;
+        } else {
+            self.since_note_change = (self.since_note_change + 1.0 / self.os_rate).min(2.0);
+        }
         if !self.pitch_initialized {
             let lp = target_finger.log2();
             self.last_target_hz = target_finger;
@@ -331,6 +339,7 @@ impl ZhudiModel {
             self.current_log_pitch = lp;
             self.glide_pos = 1.0;
             self.is_slide = false;
+            self.since_note_change = 0.0;
             self.bend_smooth.reset(target_bend);
             self.bend_vel_smooth.reset(0.0);
             self.prev_bend = target_bend;
@@ -355,8 +364,13 @@ impl ZhudiModel {
                 self.glide_pos = 0.0;
                 let is_up = new_lp > self.start_log_pitch;
                 self.hole_is_up = is_up;
-                let dur_sec =
-                    (if is_up { 0.011 } else { 0.013 }) + 0.006 * (semitones / 12.0).min(1.0);
+                // 快速倚音/打音（间距 <95 ms）自动收紧换指时长，慢连奏保持丝滑
+                let fast_orn = ((0.095 - self.since_note_change) / 0.065).clamp(0.0, 1.0);
+                let base_dur =
+                    (if is_up { 0.011 } else { 0.013 }) + 0.0055 * (semitones / 12.0).min(1.0);
+                let fast_dur =
+                    (if is_up { 0.0055 } else { 0.0065 }) + 0.0025 * (semitones / 12.0).min(1.0);
+                let dur_sec = base_dur + (fast_dur - base_dur) * fast_orn;
                 self.glide_step = 1.0 / (self.os_rate * dur_sec);
                 let leap_weight = (0.62 + 0.38 * (semitones / 7.0).min(1.0)).clamp(0.62, 1.0);
                 if is_up {
@@ -371,6 +385,7 @@ impl ZhudiModel {
                     self.chiff_env = 0.42 * leap_weight;
                 }
             }
+            self.since_note_change = 0.0;
         }
 
         let mut half_hole_damp = 0.0;
@@ -467,7 +482,7 @@ impl ZhudiModel {
                 self.os_rate,
                 640.0 + 300.0 * reg,
                 0.80,
-                2.6 - 0.3 * hi_reg,
+                1.7 - 0.25 * hi_reg,
             );
             // 补偿 1–2.5 kHz 缺失（原代码在 1550 Hz 切了 -2.1 dB）
             self.body_dip.set_peaking(
@@ -487,22 +502,22 @@ impl ZhudiModel {
                 .set_bandpass(self.os_rate, (0.5 * pitch).clamp(240.0, 1200.0), 4.5);
             let mem_hp_hz = (pitch * 2.05).clamp(2050.0, 2750.0);
             self.mem_hp.set_highpass(self.os_rate, mem_hp_hz, 0.70);
-            // 加强压制 5.5–7 kHz 高音尖刺峰，保留 3–4.8 kHz 竹膜清脆感
+            // 中心上移至 6 kHz+，仅锁死尖刺频段，放行 3.5–5.2 kHz 银亮膜光
             self.mem_deharsh.set_peaking(
                 self.os_rate,
-                5600.0 + 400.0 * reg,
-                1.05,
-                -1.6 - 1.5 * mem_bloom - 2.4 * hi_reg,
+                6050.0 + 400.0 * reg,
+                1.15,
+                -1.5 - 1.4 * mem_bloom - 2.2 * hi_reg,
             );
             self.mem_lp.set_lowpass(
                 self.os_rate,
-                (8600.0 + 400.0 * mem_bloom - 1800.0 * hi_reg).clamp(6600.0, 9200.0),
+                (9000.0 + 500.0 * mem_bloom - 1400.0 * hi_reg).clamp(7400.0, 9800.0),
                 0.58,
             );
             // 适度提高阻尼（降低 Q 值），高音区进一步平滑膜共振
             self.membrane.set_params(
                 ctrl.membrane_freq_hz + 60.0 + 180.0 * reg,
-                0.112 + 0.060 * (1.0 - mem_amt) + 0.025 * hi_reg,
+                0.106 + 0.060 * (1.0 - mem_amt) + 0.018 * hi_reg,
             );
         }
 
@@ -573,22 +588,22 @@ impl ZhudiModel {
             + 1.15 * breath_slope
             + 0.75 * self.chiff_env
             + slide_leak
-            + 0.35 * pre_air
-            + 0.65 * tail_air;
+            + 0.65 * pre_air
+            + 1.05 * tail_air;
         self.chiff_env *= self.chiff_decay;
         let edge_turb = self.noise_bpf.process(white)
             * noise_mix
             * breath_eff
             * (0.45 + 0.85 * edge_cross)
             * chiff_boost;
-        // 强化 2.8–12 kHz 湍流气声，随气压与射流过零点调制
+        // 稳态气声保持克制，单独强化句首起吹与气尾消散的空气呼吸感
         let air_noise = self.air_bpf.process(shimmer_raw)
             * noise_mix
             * (breath_eff.powf(1.65)
-                * (0.38 + 0.85 * edge_cross)
-                * (0.55 + 0.55 * chiff_boost)
-                + 0.16 * tail_air * breath_eff
-                + 0.22 * pre_air * breath_eff);
+                * (0.36 + 0.82 * edge_cross)
+                * (0.52 + 0.52 * chiff_boost)
+                + 0.36 * tail_air * breath_eff.sqrt()
+                + 0.46 * pre_air * breath_eff.sqrt());
         let sub_exc = (white
             * (0.18 * breath_eff + 0.55 * tongue_hit + 0.40 * self.chiff_env + 0.85 * breath_slope)
             + 0.18 * edge_turb)
@@ -615,10 +630,10 @@ impl ZhudiModel {
             .push(emb_filtered + 0.46 * edge_turb + 0.55 * tongue_noise);
 
         let p_free = fwd1_out + bwd2_out;
-        // 高音区温和压制笛膜过驱（避免与 2.3 kHz 主振子谐波撞车），换指松弛更平顺
-        let reg_taper = (1.0 - 0.14 * reg - 0.16 * hi_reg).clamp(0.68, 1.0);
+        // 适度放回中高/高音区笛膜银亮光泽，同时维持过驱保护
+        let reg_taper = (1.0 - 0.08 * reg - 0.09 * hi_reg).clamp(0.78, 1.0);
         let trans_relax = (1.0 - 0.36 * self.hole_env - 3.5 * half_hole_damp).max(0.45);
-        let breath_dyn = ((breath_eff - 0.20).max(0.0) / 0.80).powf(1.30);
+        let breath_dyn = ((breath_eff - 0.20).max(0.0) / 0.80).powf(1.45);
         let drive_gain =
             reg_taper * trans_relax * (0.42 + 0.95 * mem_amt) * (0.05 + 1.65 * breath_dyn);
         let shimmer_norm = (shimmer * 6.0).clamp(-1.0, 1.0);
@@ -690,13 +705,13 @@ impl ZhudiModel {
         // 配合基频辐射保留调整管体总线增益，保持动态余量与温润厚度
         let bore_gain = 0.54 * (1.0 + 0.18 * reg + 0.10 * hi_reg);
         let mem_dyn_mix = 0.78 + 0.52 * mem_bloom;
-        let mem_mix_gain = (0.68 + 0.04 * reg - 0.12 * hi_reg) * mem_amt * mem_dyn_mix;
-        let hole_tap_mix = if self.hole_is_up { 0.014 } else { 0.018 };
-        // 收敛直达高频气声，让气声更融入管体共振而非浮在表面
+        let mem_mix_gain = (0.70 + 0.06 * reg - 0.05 * hi_reg) * mem_amt * mem_dyn_mix;
+        let hole_tap_mix = if self.hole_is_up { 0.022 } else { 0.027 };
+        // 收敛稳态直达气声（句首起吹与气尾空气感已独立增强）
         let mix = shaped_bore * bore_gain
             + mem_rad * mem_mix_gain
             + edge_turb * 0.18
-            + air_noise * 0.18
+            + air_noise * 0.16
             + tongue_noise * 0.085
             + hole_click * hole_tap_mix;
         // 内部总线降 ~6.5 dB，保留 15–18 dB 动态呼吸空间（仅极端峰值触发 jade_limit）
