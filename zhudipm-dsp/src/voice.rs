@@ -60,8 +60,15 @@ pub struct ZhudiVoice {
     rpn_bend_semi: f64,
     rpn_bend_active: bool,
     vib_phase: f64,
-    vib_drift_phase: f64,
-    vib_drift2_phase: f64,
+    rate_lp1: f64,
+    rate_lp2: f64,
+    depth_lp1: f64,
+    depth_lp2: f64,
+    rate_a: f64,
+    rate_g: f64,
+    depth_a: f64,
+    depth_g: f64,
+    rng_state: u64,
     micro_phase: f64,
     note_seed: u32,
     vib_delay_sec: f64,
@@ -69,8 +76,28 @@ pub struct ZhudiVoice {
 }
 
 impl ZhudiVoice {
+    fn lp2_coeffs(sample_rate: f64, cutoff_hz: f64) -> (f64, f64) {
+        let a = 1.0 - (-2.0 * PI * cutoff_hz / sample_rate).exp();
+        let p = 1.0 - a;
+        // 均匀白噪 [-1, 1]（方差 1/3）经两级一阶低通级联（-12 dB/oct）的稳态单位方差增益
+        let g = (3.0 * a * (2.0 - a).powi(3) / (1.0 + p * p)).sqrt();
+        (a, g)
+    }
+
+    #[inline]
+    fn next_rand(&mut self) -> f64 {
+        let mut x = self.rng_state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng_state = x;
+        (x as f64 / u64::MAX as f64) * 2.0 - 1.0
+    }
+
     pub fn new(sample_rate: f64) -> Self {
         let sr = sample_rate.max(8000.0);
+        let (rate_a, rate_g) = Self::lp2_coeffs(sr, 0.55);
+        let (depth_a, depth_g) = Self::lp2_coeffs(sr, 0.45);
         Self {
             dt: 1.0 / sr,
             model: ZhudiModel::new(sr),
@@ -98,8 +125,15 @@ impl ZhudiVoice {
             rpn_bend_semi: 2.0,
             rpn_bend_active: false,
             vib_phase: 0.0,
-            vib_drift_phase: 0.0,
-            vib_drift2_phase: 0.0,
+            rate_lp1: 0.0,
+            rate_lp2: 0.0,
+            depth_lp1: 0.0,
+            depth_lp2: 0.0,
+            rate_a,
+            rate_g,
+            depth_a,
+            depth_g,
+            rng_state: 0xA3C5_9AC3_7B4E_1F29,
             micro_phase: 0.4,
             note_seed: 0x51A7_C3E1,
             vib_delay_sec: 0.20,
@@ -129,8 +163,10 @@ impl ZhudiVoice {
         self.rpn_bend_active = false;
         self.active_glide_ms = 0.0;
         self.vib_phase = 0.0;
-        self.vib_drift_phase = 0.0;
-        self.vib_drift2_phase = 0.0;
+        self.rate_lp1 = 0.0;
+        self.rate_lp2 = 0.0;
+        self.depth_lp1 = 0.0;
+        self.depth_lp2 = 0.0;
         self.micro_phase = 0.4;
         self.vib_delay_sec = 0.20;
         self.vib_rate_bias = 1.0;
@@ -192,8 +228,8 @@ impl ZhudiVoice {
         let u2 = ((self.note_seed >> 16) & 0xFFFF) as f64 / 65535.0;
         let pitch_norm = ((note as f64 - 72.0) / 24.0).clamp(-0.5, 1.0);
         self.vib_delay_sec =
-            (0.17 + 0.09 * u1 - 0.03 * self.velocity + 0.03 * pitch_norm).clamp(0.12, 0.30);
-        self.vib_rate_bias = (0.94 + 0.12 * u2 + 0.04 * pitch_norm).clamp(0.90, 1.12);
+            (0.17 + 0.11 * u1 - 0.03 * self.velocity + 0.03 * pitch_norm).clamp(0.12, 0.33);
+        self.vib_rate_bias = (0.92 + 0.16 * u2 + 0.04 * pitch_norm).clamp(0.89, 1.14);
     }
 
     pub fn note_off(&mut self, note: u8, glide_ms: f64) {
@@ -275,29 +311,35 @@ impl ZhudiVoice {
 
     pub fn tick(&mut self, params: VoiceParams) -> (f32, f32) {
         let two_pi = 2.0 * PI;
-        let rate_scale = (0.84
-            + 0.20 * ((self.note_age - 0.18) / 1.00).clamp(0.0, 1.0)
-            + 0.055 * self.vib_drift2_phase.sin())
-            * self.vib_rate_bias;
+        let r1 = self.next_rand();
+        let r2 = self.next_rand();
+        self.rate_lp1 = (1.0 - self.rate_a) * self.rate_lp1 + self.rate_g * r1;
+        self.rate_lp2 = (1.0 - self.rate_a) * self.rate_lp2 + self.rate_a * self.rate_lp1;
+        self.depth_lp1 = (1.0 - self.depth_a) * self.depth_lp1 + self.depth_g * r2;
+        self.depth_lp2 = (1.0 - self.depth_a) * self.depth_lp2 + self.depth_a * self.depth_lp1;
+        let rate_w = (0.72 * self.rate_lp2).tanh();
+        let depth_w = (0.72 * self.depth_lp2).tanh();
+
+        let rate_scale = ((0.82
+            + 0.22 * ((self.note_age - 0.18) / 1.05).clamp(0.0, 1.0)
+            + 0.095 * rate_w)
+            * self.vib_rate_bias)
+            .max(0.40);
         self.vib_phase =
             (self.vib_phase + two_pi * params.vib_rate_hz * rate_scale * self.dt) % two_pi;
-        self.vib_drift_phase = (self.vib_drift_phase + two_pi * 1.13 * self.dt) % two_pi;
-        self.vib_drift2_phase = (self.vib_drift2_phase + two_pi * 0.43 * self.dt) % two_pi;
         self.micro_phase = (self.micro_phase + two_pi * 2.83 * self.dt) % two_pi;
-        let p = self.vib_phase
-            + 0.22 * self.vib_drift_phase.sin()
-            + 0.14 * self.vib_drift2_phase.cos();
-        let vib_amp_mod =
-            1.0 + 0.18 * self.vib_drift_phase.cos() + 0.14 * self.vib_drift2_phase.sin();
+        let p = self.vib_phase + 0.16 * rate_w;
+        // 上包络严格控制在 1.16 以下（低于 0.4 的 1.32），防止高音长音波峰顶入笛膜硬拍击
+        let vib_amp_mod = (0.88 + 0.28 * depth_w).clamp(0.58, 1.16);
         let vib_wave = ((p.sin() + 0.14 * (2.0 * p).sin()) / 1.09) * vib_amp_mod;
+        let vib_breath_mod = if vib_wave >= 0.0 { 1.12 * vib_wave } else { 1.32 * vib_wave };
         let p_pitch = p - 0.20;
         let vib_pitch_wave = ((p_pitch.sin() + 0.10 * (2.0 * p_pitch).sin()) / 1.06)
-            * (0.92 + 0.16 * self.vib_drift2_phase.cos());
+            * (0.88 + 0.22 * depth_w);
         let vib_emb_wave = 0.55 * vib_wave + 0.45 * vib_pitch_wave;
-        let slow_breath_wander =
-            0.022 * self.vib_drift2_phase.sin() + 0.014 * self.vib_drift_phase.cos();
-        let micro_breath = 0.016 * self.micro_phase.sin()
-            + 0.010 * (self.micro_phase * 1.41 + self.vib_drift_phase).cos();
+        let slow_breath_wander = 0.018 * depth_w + 0.010 * rate_w;
+        let micro_breath = 0.015 * self.micro_phase.sin()
+            + 0.008 * (2.0 * self.micro_phase + 0.6 * rate_w).cos();
 
         if self.held_len > 0 {
             self.note_age += self.dt;
@@ -309,10 +351,9 @@ impl ZhudiVoice {
             self.release_age += self.dt;
         }
 
-        let micro_pitch = (0.010 * self.micro_phase.cos()
-            + 0.008 * self.vib_drift2_phase.sin())
-            * self.release_env;
-        let micro_emb = 0.012 * self.micro_phase.sin() * self.release_env;
+        let micro_pitch =
+            (0.009 * self.micro_phase.cos() + 0.007 * depth_w) * self.release_env;
+        let micro_emb = 0.011 * self.micro_phase.sin() * self.release_env;
 
         let auto_u = ((self.note_age - self.vib_delay_sec) / 0.38).clamp(0.0, 1.0);
         let auto_fade = if self.cc_breath_active {
@@ -389,7 +430,7 @@ impl ZhudiVoice {
 
             let rel_curve = self.release_env.powf(1.55);
             (((base * attack * swell + atk_impulse)
-                * (1.0 + slow_breath_wander + micro_breath + 1.18 * eff_vib * vib_wave))
+                * (1.0 + slow_breath_wander + micro_breath + eff_vib * vib_breath_mod))
                 * rel_curve)
                 .clamp(0.0, 1.25)
         } else {
@@ -408,9 +449,9 @@ impl ZhudiVoice {
         } else {
             0.0
         };
-        let slow_pitch_wander = 0.015 * self.vib_drift2_phase.sin() * auto_fade;
+        let slow_pitch_wander = 0.012 * depth_w * auto_fade;
         let vib_pitch =
-            0.072 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander + micro_pitch;
+            0.056 * (eff_vib / 0.11) * vib_pitch_wave + slow_pitch_wander + micro_pitch;
         let bend_range = if self.rpn_bend_active {
             self.rpn_bend_semi
         } else {
@@ -423,7 +464,7 @@ impl ZhudiVoice {
             + tail_drop;
         let emb_mod = (params.embouchure
             + micro_emb
-            + 0.060 * (eff_vib / 0.11) * vib_emb_wave)
+            + 0.056 * (eff_vib / 0.11) * vib_emb_wave)
             .clamp(0.0, 1.0);
 
         let dry = self.model.tick(ControlParams {
